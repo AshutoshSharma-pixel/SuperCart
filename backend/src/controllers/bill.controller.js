@@ -70,14 +70,14 @@ exports.generateBill = async (req, res, next) => {
 
             if (discountApplied) {
                 // Show strikethrough original price and discounted price
-                doc.fontSize(8).text(`₹${originalPrice.toFixed(2)}`, 255, yPosition, { width: 60, align: 'right', strike: true });
-                doc.fontSize(9).text(`₹${finalPrice.toFixed(2)}`, 320, yPosition, { width: 60, align: 'right' });
+                doc.fontSize(8).text(`Rs. ${originalPrice.toFixed(2)}`, 255, yPosition, { width: 60, align: 'right', strike: true });
+                doc.fontSize(9).text(`Rs. ${finalPrice.toFixed(2)}`, 320, yPosition, { width: 60, align: 'right' });
             } else {
-                doc.fontSize(9).text(`₹${finalPrice.toFixed(2)}`, 320, yPosition, { width: 60, align: 'right' });
+                doc.fontSize(9).text(`Rs. ${finalPrice.toFixed(2)}`, 320, yPosition, { width: 60, align: 'right' });
             }
 
             doc.text(qty.toString(), 385, yPosition, { width: 40, align: 'center' });
-            doc.text(`₹${total.toFixed(2)}`, 430, yPosition, { width: 100, align: 'right' });
+            doc.text(`Rs. ${total.toFixed(2)}`, 430, yPosition, { width: 100, align: 'right' });
 
             yPosition += 20;
             doc.y = yPosition;
@@ -91,12 +91,12 @@ exports.generateBill = async (req, res, next) => {
 
         // Total
         doc.fontSize(12).text('TOTAL:', 350, doc.y, { continued: true, width: 80, align: 'right' });
-        doc.fontSize(14).text(`₹${session.totalAmount.toFixed(2)}`, 430, doc.y, { width: 100, align: 'right' });
+        doc.fontSize(14).text(`Rs. ${session.totalAmount.toFixed(2)}`, 430, doc.y, { width: 100, align: 'right' });
         doc.moveDown(2);
 
         if (totalSavings > 0) {
             doc.fontSize(10).fillColor('green')
-                .text(`You saved: ₹${totalSavings.toFixed(2)}`, { align: 'center' });
+                .text(`You saved: Rs. ${totalSavings.toFixed(2)}`, { align: 'center' });
             doc.fillColor('black');
             doc.moveDown();
         }
