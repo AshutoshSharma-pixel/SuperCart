@@ -72,7 +72,12 @@ exports.addToCart = async (req, res, next) => {
         // Update Total (Naive approach, usually done via DB hooks or aggregation)
         // Here we re-calculate purely for response
         await calculateTotal(session.id);
-        const updatedSession = await Session.findByPk(session.id, { include: [Product] });
+        const updatedSession = await Session.findByPk(session.id, {
+            include: [
+                Product,
+                { model: Store, attributes: ['id', 'name', 'location', 'shopId'] }
+            ]
+        });
         console.log('Session total updated:', updatedSession.totalAmount);
 
         res.json(updatedSession);
@@ -157,7 +162,9 @@ exports.getCart = async (req, res, next) => {
     try {
         const { sessionId } = req.params;
 
-        const session = await Session.findByPk(sessionId);
+        const session = await Session.findByPk(sessionId, {
+            include: [{ model: Store, attributes: ['id', 'name', 'location', 'shopId'] }]
+        });
         if (!session) return res.status(404).json({ error: 'Session not found' });
 
         const items = await CartItem.findAll({
@@ -188,7 +195,8 @@ exports.getCart = async (req, res, next) => {
             status: session.status,
             items: cartItems,
             totalAmount: session.totalAmount,
-            totalSavings: Math.round(totalSavings * 100) / 100
+            totalSavings: Math.round(totalSavings * 100) / 100,
+            store: session.store || null
         });
     } catch (error) {
         console.error('Get Cart Error:', error);
@@ -212,9 +220,11 @@ exports.removeFromCart = async (req, res, next) => {
         if (!deleted) return res.status(404).json({ error: 'Item not found in cart' });
 
         await calculateTotal(sessionId);
-        const updatedSession = await Session.findByPk(sessionId);
+        const updatedSession = await Session.findByPk(sessionId, {
+            include: [{ model: Store, attributes: ['id', 'name', 'location', 'shopId'] }]
+        });
 
-        res.json({ message: 'Item removed', totalAmount: updatedSession.totalAmount });
+        res.json({ message: 'Item removed', totalAmount: updatedSession.totalAmount, store: updatedSession.store || null });
     } catch (error) {
         console.error('Remove from Cart Error:', error);
         next(error);
@@ -241,9 +251,11 @@ exports.updateQuantity = async (req, res, next) => {
         await item.save();
 
         await calculateTotal(sessionId);
-        const updatedSession = await Session.findByPk(sessionId);
+        const updatedSession = await Session.findByPk(sessionId, {
+            include: [{ model: Store, attributes: ['id', 'name', 'location', 'shopId'] }]
+        });
 
-        res.json({ message: 'Quantity updated', totalAmount: updatedSession.totalAmount });
+        res.json({ message: 'Quantity updated', totalAmount: updatedSession.totalAmount, store: updatedSession.store || null });
     } catch (error) {
         console.error('Update Quantity Error:', error);
         next(error);
