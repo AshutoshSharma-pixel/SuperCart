@@ -43,7 +43,7 @@ exports.getFlags = async (req, res, next) => {
             where: { status: 'FLAGGED' },
             include: [
                 { model: User },
-                { model: Store }
+                { model: Store, attributes: ['id', 'name', 'shopId', 'location'] }
             ],
             order: [['updatedAt', 'DESC']]
         });
