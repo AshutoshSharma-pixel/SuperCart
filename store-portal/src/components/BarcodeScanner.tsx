@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { BrowserMultiFormatReader } from '@zxing/browser'
-import { DecodeHintType, BarcodeFormat } from '@zxing/library'
+import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
+import { DecodeHintType, BarcodeFormat, NotFoundException } from '@zxing/library'
 
 interface Props {
     onDetected: (barcode: string) => void
@@ -10,6 +10,7 @@ interface Props {
 export default function BarcodeScanner({ onDetected, onClose }: Props) {
     const videoRef = useRef<HTMLVideoElement>(null)
     const readerRef = useRef<BrowserMultiFormatReader | null>(null)
+    const controlsRef = useRef<IScannerControls | null>(null)
     const streamRef = useRef<MediaStream | null>(null)
 
     useEffect(() => {
@@ -55,15 +56,23 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
                     BarcodeFormat.AZTEC,
                     BarcodeFormat.PDF_417
                 ])
+                hints.set(DecodeHintType.TRY_HARDER, true)
 
                 const reader = new BrowserMultiFormatReader(hints)
                 readerRef.current = reader
-                reader.decodeFromVideoElement(videoRef.current!, (result) => {
+                const controls = await reader.decodeFromVideoElement(videoRef.current!, (result, err) => {
                     if (result && active) {
                         onDetected(result.getText())
                         cleanup()
+                    } else if (err && !(err instanceof NotFoundException)) {
+                        console.debug('Barcode decode error', err)
                     }
                 })
+                if (!active) {
+                    controls.stop()
+                    return
+                }
+                controlsRef.current = controls
             } catch (e) {
                 console.error('Camera error', e)
             }
@@ -73,6 +82,8 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
     }, [])
 
     function cleanup() {
+        controlsRef.current?.stop()
+        controlsRef.current = null
         streamRef.current?.getTracks().forEach(t => t.stop())
         if (videoRef.current) videoRef.current.srcObject = null
     }
