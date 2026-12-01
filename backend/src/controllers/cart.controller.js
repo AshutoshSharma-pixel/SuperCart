@@ -1,6 +1,16 @@
 const { Session, Product, CartItem, Store, User } = require('../models');
 const { calculateDiscountedPrice } = require('../utils/discount');
 
+function formatStore(store) {
+    if (!store) return undefined;
+    return {
+        id: store.id,
+        name: store.name,
+        location: store.location,
+        shopId: store.shopId
+    };
+}
+
 
 // Add Item to Cart
 exports.addToCart = async (req, res, next) => {
@@ -80,7 +90,14 @@ exports.addToCart = async (req, res, next) => {
         });
         console.log('Session total updated:', updatedSession.totalAmount);
 
-        res.json(updatedSession);
+        const storeData = formatStore(updatedSession.store);
+        const responseData = { ...updatedSession.toJSON() };
+        if (storeData) {
+            responseData.store = storeData;
+        } else {
+            delete responseData.store;
+        }
+        res.json(responseData);
 
     } catch (error) {
         console.error('Add to cart error:', error);
@@ -190,13 +207,14 @@ exports.getCart = async (req, res, next) => {
 
         const totalSavings = cartItems.reduce((sum, i) => sum + i.totalSavings, 0);
 
+        const storeData = formatStore(session.store);
         res.json({
             sessionId,
             status: session.status,
             items: cartItems,
             totalAmount: session.totalAmount,
             totalSavings: Math.round(totalSavings * 100) / 100,
-            store: session.store || null
+            ...(storeData ? { store: storeData } : {})
         });
     } catch (error) {
         console.error('Get Cart Error:', error);
@@ -224,7 +242,12 @@ exports.removeFromCart = async (req, res, next) => {
             include: [{ model: Store, attributes: ['id', 'name', 'location', 'shopId'] }]
         });
 
-        res.json({ message: 'Item removed', totalAmount: updatedSession.totalAmount, store: updatedSession.store || null });
+        const storeData = formatStore(updatedSession.store);
+        res.json({
+            message: 'Item removed',
+            totalAmount: updatedSession.totalAmount,
+            ...(storeData ? { store: storeData } : {})
+        });
     } catch (error) {
         console.error('Remove from Cart Error:', error);
         next(error);
@@ -255,7 +278,12 @@ exports.updateQuantity = async (req, res, next) => {
             include: [{ model: Store, attributes: ['id', 'name', 'location', 'shopId'] }]
         });
 
-        res.json({ message: 'Quantity updated', totalAmount: updatedSession.totalAmount, store: updatedSession.store || null });
+        const storeData = formatStore(updatedSession.store);
+        res.json({
+            message: 'Quantity updated',
+            totalAmount: updatedSession.totalAmount,
+            ...(storeData ? { store: storeData } : {})
+        });
     } catch (error) {
         console.error('Update Quantity Error:', error);
         next(error);
