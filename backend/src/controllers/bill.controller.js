@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
@@ -237,10 +238,20 @@ exports.generateBill = async (req, res, next) => {
         doc.moveTo(M, y).lineTo(PW - M, y).lineWidth(0.5).dash(3, { space: 3 }).strokeColor('#9a9a9a').stroke().undash();
         y += 18;
 
+        const t = req.query.t;
+        let hasValidToken = false;
+        if (typeof t === 'string' && session.exitToken && t.length === session.exitToken.length) {
+            const bufA = Buffer.from(t);
+            const bufB = Buffer.from(session.exitToken);
+            if (bufA.length === bufB.length) {
+                hasValidToken = crypto.timingSafeEqual(bufA, bufB);
+            }
+        }
+
         if (session.status === 'USED') {
             text('EXIT PASS', M, y + 6, { font: 'Bold', size: 8, color: MUTED, spacing: 2 });
             text('This exit pass has been used.', M, y + 22, { font: 'Bold', size: 13, color: MUTED, width: CW });
-        } else if (session.exitToken) {
+        } else if (session.exitToken && hasValidToken) {
             const qr = QRCode.create(session.exitToken, { errorCorrectionLevel: 'M' });
             const modules = qr.modules;
             const n = modules.size;
@@ -260,6 +271,10 @@ exports.generateBill = async (req, res, next) => {
             text('EXIT PASS', ex, y + 6, { font: 'Bold', size: 8, color: MUTED, spacing: 2 });
             text('Show this QR to the guard at the exit', ex, y + 22, { font: 'Bold', size: 13, width: PW - M - ex });
             text('Valid for a single exit only. The pass stops working once it has been scanned. Keep your phone or this bill with you until you leave the store.', ex, y + 62, { size: 9, color: MUTED, width: PW - M - ex - 10 });
+        } else if (session.status === 'PAID') {
+            text('EXIT PASS', M, y + 6, { font: 'Bold', size: 8, color: MUTED, spacing: 2 });
+            text('Your exit pass is in the SuperCart app.', M, y + 22, { font: 'Bold', size: 13, color: MUTED, width: CW });
+            text('Open the app to show it at the exit.', M, y + 42, { size: 9, color: MUTED, width: CW });
         }
 
         // ---------- footer ----------
