@@ -8,7 +8,7 @@ exports.getStore = async (req, res, next) => {
 
         // In real world, this ID comes from a decoded QR token
         const store = await Store.findByPk(id, {
-            attributes: { exclude: SENSITIVE_STORE_FIELDS }
+            attributes: ['id', 'name', 'location', 'shopId']
         });
 
         if (!store) {
