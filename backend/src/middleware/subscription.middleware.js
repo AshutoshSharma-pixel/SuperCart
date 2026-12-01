@@ -22,8 +22,17 @@ const checkSubscription = async (req, res, next) => {
             return res.status(403).json({ error: 'Store account is locked due to expired subscription.' });
         }
 
+        const now = new Date();
+
+        // Check if plan has expired and grace period is absent or also expired
+        if (store.planExpiresAt && now > new Date(store.planExpiresAt) && (!store.gracePeriodEndsAt || now > new Date(store.gracePeriodEndsAt))) {
+            store.isLocked = true;
+            await store.save();
+            return res.status(403).json({ error: 'Store account is locked due to expired subscription.' });
+        }
+
         // Check if grace period has expired and lock the store dynamically
-        if (store.gracePeriodEndsAt && new Date() > store.gracePeriodEndsAt) {
+        if (store.gracePeriodEndsAt && now > new Date(store.gracePeriodEndsAt)) {
             store.isLocked = true;
             await store.save();
             return res.status(403).json({ error: 'Store account is locked due to expired subscription.' });
