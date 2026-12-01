@@ -82,7 +82,13 @@ exports.verifyExit = async (req, res, next) => {
         }
 
         if (session.status !== 'PAID') {
-            return res.json({ verified: false, reason: 'Payment not completed' });
+            let reason = 'Payment not completed';
+            if (session.status === 'USED') {
+                reason = 'Exit pass already used';
+            } else if (session.status === 'EXPIRED') {
+                reason = 'Session expired';
+            }
+            return res.json({ verified: false, reason });
         }
 
         // Fetch cart items with product details
