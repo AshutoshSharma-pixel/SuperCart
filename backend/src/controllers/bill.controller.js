@@ -1,5 +1,19 @@
+const path = require('path');
 const PDFDocument = require('pdfkit');
+const QRCode = require('qrcode');
 const { Session, Product, CartItem, Store } = require('../models');
+
+const FONT_REG = path.join(__dirname, '../../assets/fonts/Inter-Regular.otf');
+const FONT_MED = path.join(__dirname, '../../assets/fonts/Inter-Medium.otf');
+const FONT_BOLD = path.join(__dirname, '../../assets/fonts/Inter-Bold.otf');
+
+const INK = '#111111';
+const MUTED = '#6b6b6b';
+const LINE = '#d9d9d9';
+const BAND = '#111111';
+const SOFT = '#f4f4f4';
+
+const money = (n) => '\u20B9' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 exports.generateBill = async (req, res, next) => {
     try {
@@ -16,12 +30,46 @@ exports.generateBill = async (req, res, next) => {
             ]
         });
 
-        if (!session || session.status !== 'PAID') {
+        if (!session || (session.status !== 'PAID' && session.status !== 'USED')) {
             return res.status(400).json({ error: 'Invalid session or payment not completed' });
         }
 
+        const storeName = session.store?.name || 'SuperMart';
+        const storeAddress = session.store?.shopAddress || session.store?.location || null;
+        const invoiceNo = 'SC-' + String(session.id).padStart(6, '0');
+        const paidAt = new Date(session.updatedAt);
+        const dateStr = paidAt.toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'Asia/Kolkata'
+        });
+        const timeStr = paidAt.toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+            timeZone: 'Asia/Kolkata'
+        });
+
+        const items = (session.products || []).map((product) => {
+            const qty = product.cart_item.quantity;
+            const originalPrice = product.cart_item.priceSnapshot ?? 0;
+            const finalPrice = product.cart_item.finalPriceSnapshot ?? product.cart_item.priceSnapshot ?? 0;
+            return {
+                name: product.name,
+                size: product.size || null,
+                qty,
+                mrp: originalPrice,
+                rate: finalPrice,
+            };
+        });
+
         // Create PDF
-        const doc = new PDFDocument({ margin: 50 });
+        const doc = new PDFDocument({
+            size: 'A4',
+            margin: 0,
+            info: { Title: `Invoice ${invoiceNo}`, Author: storeName }
+        });
 
         // Set response headers for PDF download
         res.setHeader('Content-Type', 'application/pdf');
@@ -30,85 +78,193 @@ exports.generateBill = async (req, res, next) => {
         // Pipe PDF to response
         doc.pipe(res);
 
-        // Header
-        doc.fontSize(20).text('SUPERCART', { align: 'center' });
-        doc.fontSize(12).text(session.store?.name || 'SuperMart', { align: 'center' });
-        doc.fontSize(10).text(session.store?.location || '', { align: 'center' });
-        doc.moveDown();
-        doc.fontSize(10).text(`Bill #: ${sessionId}`, { align: 'left' });
-        doc.text(`Date: ${new Date(session.updatedAt).toLocaleString()}`, { align: 'left' });
-        doc.moveDown();
+        doc.registerFont('Reg', FONT_REG);
+        doc.registerFont('Med', FONT_MED);
+        doc.registerFont('Bold', FONT_BOLD);
 
-        // Line separator
-        doc.moveTo(50, doc.y).lineTo(550, doc.y).stroke();
-        doc.moveDown();
+        const PW = doc.page.width;
+        const PH = doc.page.height;
+        const M = 42;
+        const CW = PW - M * 2;
 
-        // Table header
-        doc.fontSize(10).text('Item', 50, doc.y, { continued: true, width: 250 });
-        doc.text('Qty', 300, doc.y, { continued: true, width: 50, align: 'center' });
-        doc.text('Price', 350, doc.y, { continued: true, width: 80, align: 'right' });
-        doc.text('Total', 430, doc.y, { width: 100, align: 'right' });
-        doc.moveDown();
+        // column layout
+        const col = {
+            no: { x: M + 12, w: 22 },
+            item: { x: M + 40, w: 232 },
+            qty: { x: M + 280, w: 40 },
+            rate: { x: M + 328, w: 80 },
+            amt: { x: M + 416, w: CW - 416 - 12 },
+        };
 
-        // Line separator
-        doc.moveTo(50, doc.y).lineTo(550, doc.y).stroke();
-        doc.moveDown(0.5);
-
-        // Items
-        let yPosition = doc.y;
-        let totalSavings = 0;
-        session.products.forEach((product) => {
-            const qty = product.cart_item.quantity;
-            const originalPrice = product.cart_item.priceSnapshot ?? 0;
-            const finalPrice = product.cart_item.finalPriceSnapshot ?? product.cart_item.priceSnapshot;
-            const discountApplied = product.cart_item.discountApplied ?? false;
-            const savings = product.cart_item.savings ?? 0;
-            const total = (finalPrice ?? 0) * qty;
-            totalSavings += savings * qty;
-
-            doc.fontSize(9).text(product.name, 50, yPosition, { width: 200 });
-
-            if (discountApplied) {
-                // Show strikethrough original price and discounted price
-                doc.fontSize(8).text(`Rs. ${originalPrice.toFixed(2)}`, 255, yPosition, { width: 60, align: 'right', strike: true });
-                doc.fontSize(9).text(`Rs. ${finalPrice.toFixed(2)}`, 320, yPosition, { width: 60, align: 'right' });
-            } else {
-                doc.fontSize(9).text(`Rs. ${finalPrice.toFixed(2)}`, 320, yPosition, { width: 60, align: 'right' });
+        function text(str, x, y, opts = {}) {
+            const { font = 'Reg', size = 9, color = INK, width, align = 'left', spacing, strike } = opts;
+            doc.font(font).fontSize(size).fillColor(color);
+            const o = { width, align, lineBreak: width !== undefined };
+            if (spacing !== undefined) o.characterSpacing = spacing;
+            doc.text(str, x, y, o);
+            if (strike) {
+                const w = doc.widthOfString(str);
+                const sx = align === 'right' ? x + width - w : x;
+                const sy = y + size * 0.55;
+                doc.moveTo(sx, sy).lineTo(sx + w, sy).lineWidth(0.6).strokeColor(color).stroke();
             }
-
-            doc.text(qty.toString(), 385, yPosition, { width: 40, align: 'center' });
-            doc.text(`Rs. ${total.toFixed(2)}`, 430, yPosition, { width: 100, align: 'right' });
-
-            yPosition += 20;
-            doc.y = yPosition;
-        });
-
-        doc.moveDown();
-
-        // Line separator
-        doc.moveTo(50, doc.y).lineTo(550, doc.y).stroke();
-        doc.moveDown();
-
-        // Total
-        doc.fontSize(12).text('TOTAL:', 350, doc.y, { continued: true, width: 80, align: 'right' });
-        doc.fontSize(14).text(`Rs. ${session.totalAmount.toFixed(2)}`, 430, doc.y, { width: 100, align: 'right' });
-        doc.moveDown(2);
-
-        if (totalSavings > 0) {
-            doc.fontSize(10).fillColor('green')
-                .text(`You saved: Rs. ${totalSavings.toFixed(2)}`, { align: 'center' });
-            doc.fillColor('black');
-            doc.moveDown();
         }
 
-        // Payment status
-        doc.fontSize(10).text('Payment Status: PAID', { align: 'center' });
-        doc.fontSize(8).text(`Exit Token: ${session.exitToken}`, { align: 'center' });
-        doc.moveDown();
+        // ---------- header ----------
+        let y = 40;
+        text(storeName, M, y, { font: 'Bold', size: 20, width: 330 });
+        y += 28;
+        const addr = [storeAddress].filter(Boolean);
+        addr.forEach((line) => {
+            text(line, M, y, { size: 9, color: MUTED, width: 330 });
+            y += 13;
+        });
 
-        // Footer
-        doc.fontSize(8).text('Thank you for shopping with SuperCart!', { align: 'center' });
-        doc.text('Please show this bill or QR code to security at exit.', { align: 'center' });
+        text('INVOICE', PW - M - 160, 44, { font: 'Med', size: 8.5, color: MUTED, width: 160, align: 'right', spacing: 2.5 });
+        text(invoiceNo, PW - M - 160, 58, { font: 'Bold', size: 15, width: 160, align: 'right' });
+
+        // PAID stamp-style pill
+        const pillW = 62, pillH = 20, pillX = PW - M - pillW, pillY = 82;
+        doc.roundedRect(pillX, pillY, pillW, pillH, 10).lineWidth(1).strokeColor(INK).stroke();
+        text('PAID', pillX, pillY + 5.5, { font: 'Bold', size: 9, width: pillW, align: 'center', spacing: 2 });
+
+        y = Math.max(y, 112) + 12;
+        doc.moveTo(M, y).lineTo(PW - M, y).lineWidth(1.2).strokeColor(INK).stroke();
+        y += 14;
+
+        // ---------- meta ----------
+        const meta = [
+            ['DATE', dateStr],
+            ['TIME', timeStr],
+            ['PAYMENT', 'Online (Razorpay)'],
+            ['STORE ID', session.store?.shopId || '-'],
+        ];
+        const mw = CW / meta.length;
+        meta.forEach(([k, v], i) => {
+            text(k, M + i * mw, y, { font: 'Med', size: 7.5, color: MUTED, spacing: 1.5 });
+            text(v, M + i * mw, y + 12, { font: 'Med', size: 9.5, width: mw - 10 });
+        });
+        y += 42;
+
+        // ---------- table ----------
+        function tableHeader(yy) {
+            doc.rect(M, yy, CW, 24).fill(BAND);
+            const h = (s, c, align = 'left') => text(s, c.x, yy + 8, { font: 'Bold', size: 7.5, color: '#ffffff', width: c.w, align, spacing: 1.2 });
+            h('#', col.no);
+            h('ITEM', col.item);
+            h('QTY', col.qty, 'right');
+            h('RATE', col.rate, 'right');
+            h('AMOUNT', col.amt, 'right');
+            return yy + 24;
+        }
+
+        y = tableHeader(y);
+        const bottomLimit = PH - 60;
+
+        items.forEach((it, i) => {
+            doc.font('Med').fontSize(9.5);
+            const nameH = doc.heightOfString(it.name, { width: col.item.w });
+            const subH = it.size ? 12 : 0;
+            const rowH = Math.max(34, 12 + nameH + subH + 8);
+
+            if (y + rowH > bottomLimit) {
+                doc.addPage();
+                y = 40;
+                y = tableHeader(y);
+            }
+
+            text(String(i + 1), col.no.x, y + 12, { size: 9, color: MUTED, width: col.no.w });
+            text(it.name, col.item.x, y + 12, { font: 'Med', size: 9.5, width: col.item.w });
+            if (it.size) text(it.size, col.item.x, y + 12 + nameH + 1, { size: 8, color: MUTED, width: col.item.w });
+            text(String(it.qty), col.qty.x, y + 12, { size: 9.5, width: col.qty.w, align: 'right' });
+
+            if (it.mrp > it.rate) {
+                text(money(it.mrp), col.rate.x, y + 8, { size: 8, color: MUTED, width: col.rate.w, align: 'right', strike: true });
+                text(money(it.rate), col.rate.x, y + 19, { font: 'Med', size: 9.5, width: col.rate.w, align: 'right' });
+            } else {
+                text(money(it.rate), col.rate.x, y + 12, { size: 9.5, width: col.rate.w, align: 'right' });
+            }
+            text(money(it.rate * it.qty), col.amt.x, y + 12, { font: 'Bold', size: 9.5, width: col.amt.w, align: 'right' });
+
+            y += rowH;
+            doc.moveTo(M, y).lineTo(PW - M, y).lineWidth(0.5).strokeColor(LINE).stroke();
+        });
+
+        // ---------- totals ----------
+        y += 16;
+        const units = items.reduce((s, it) => s + it.qty, 0);
+        const mrpTotal = items.reduce((s, it) => s + it.mrp * it.qty, 0);
+        const total = items.reduce((s, it) => s + it.rate * it.qty, 0);
+        const savings = mrpTotal - total;
+
+        const blockH = 150 + 70;
+        if (y + blockH > PH - 50) {
+            doc.addPage();
+            y = 40;
+        }
+
+        text(`${items.length} item${items.length > 1 ? 's' : ''}  ·  ${units} unit${units > 1 ? 's' : ''}`, M, y + 3, { size: 8.5, color: MUTED });
+
+        const tx = M + 300, tw = CW - 300;
+        const row = (label, val, opts = {}) => {
+            text(label, tx, y, { size: 9.5, color: opts.color || MUTED, width: tw - 110 });
+            text(val, tx, y, { font: 'Med', size: 9.5, color: opts.color || INK, width: tw, align: 'right' });
+            y += 18;
+        };
+        row('Subtotal (MRP)', money(mrpTotal));
+        if (savings > 0) row('Discount', '−' + money(savings));
+
+        y += 4;
+        doc.rect(tx - 10, y, tw + 10, 38).fill(BAND);
+        text('TOTAL', tx + 2, y + 13, { font: 'Bold', size: 9, color: '#ffffff', spacing: 2 });
+        text(money(total), tx, y + 9, { font: 'Bold', size: 16, color: '#ffffff', width: tw - 12, align: 'right' });
+        y += 38 + 12;
+
+        if (savings > 0) {
+            doc.roundedRect(tx - 10, y, tw + 10, 24, 4).fill(SOFT);
+            text(`You saved ${money(savings)} on this order`, tx - 10, y + 7.5, { font: 'Med', size: 8.5, width: tw + 10, align: 'center' });
+            y += 24 + 12;
+        }
+
+        // ---------- exit pass ----------
+        y = Math.max(y + 10, 560);
+        if (y + 150 > PH - 40) { doc.addPage(); y = 40; }
+
+        doc.moveTo(M, y).lineTo(PW - M, y).lineWidth(0.5).dash(3, { space: 3 }).strokeColor('#9a9a9a').stroke().undash();
+        y += 18;
+
+        if (session.status === 'USED') {
+            text('EXIT PASS', M, y + 6, { font: 'Bold', size: 8, color: MUTED, spacing: 2 });
+            text('This exit pass has been used.', M, y + 22, { font: 'Bold', size: 13, color: MUTED, width: CW });
+        } else if (session.exitToken) {
+            const qr = QRCode.create(session.exitToken, { errorCorrectionLevel: 'M' });
+            const modules = qr.modules;
+            const n = modules.size;
+            const qrSize = 144;
+            const box = qrSize + 16;
+            doc.roundedRect(M, y, box, box, 8).lineWidth(1).strokeColor(INK).fillAndStroke('#ffffff', INK);
+            const qx = M + 8 + 4, qy = y + 8 + 4;
+            const cs = (qrSize - 8) / n;
+            doc.fillColor('#000000');
+            for (let r = 0; r < n; r++) {
+                for (let c = 0; c < n; c++) {
+                    if (modules.get(r, c)) doc.rect(qx + c * cs, qy + r * cs, cs + 0.15, cs + 0.15).fill('#000000');
+                }
+            }
+
+            const ex = M + qrSize + 36;
+            text('EXIT PASS', ex, y + 6, { font: 'Bold', size: 8, color: MUTED, spacing: 2 });
+            text('Show this QR to the guard at the exit', ex, y + 22, { font: 'Bold', size: 13, width: PW - M - ex });
+            text('Valid for a single exit only. The pass stops working once it has been scanned. Keep your phone or this bill with you until you leave the store.', ex, y + 62, { size: 9, color: MUTED, width: PW - M - ex - 10 });
+        }
+
+        // ---------- footer ----------
+        const fy = PH - 52;
+        doc.moveTo(M, fy).lineTo(PW - M, fy).lineWidth(0.5).strokeColor(LINE).stroke();
+        text(`Thank you for shopping at ${storeName}`, M, fy + 10, { font: 'Med', size: 9, width: CW / 2 });
+        text('This is a computer generated invoice and does not require a signature.', M, fy + 23, { size: 7.5, color: MUTED, width: CW / 2 + 40 });
+        text('Powered by SuperCart', PW - M - 160, fy + 10, { font: 'Med', size: 9, width: 160, align: 'right' });
+        text('getsupercart.in', PW - M - 160, fy + 23, { size: 7.5, color: MUTED, width: 160, align: 'right' });
 
         // Finalize PDF
         doc.end();
