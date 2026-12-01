@@ -24,7 +24,7 @@ exports.generateBill = async (req, res, next) => {
             include: [
                 {
                     model: Product,
-                    through: { attributes: ['quantity', 'priceSnapshot'] }
+                    through: { attributes: ['quantity', 'priceSnapshot', 'finalPriceSnapshot', 'discountApplied', 'savings'] }
                 },
                 { model: Store }
             ]
@@ -43,13 +43,13 @@ exports.generateBill = async (req, res, next) => {
             month: 'short',
             year: 'numeric',
             timeZone: 'Asia/Kolkata'
-        });
+        }).replace(/[\u202F\u00A0]/g, ' ');
         const timeStr = paidAt.toLocaleTimeString('en-US', {
             hour: '2-digit',
             minute: '2-digit',
             hour12: true,
             timeZone: 'Asia/Kolkata'
-        });
+        }).replace(/[\u202F\u00A0]/g, ' ');
 
         const items = (session.products || []).map((product) => {
             const qty = product.cart_item.quantity;
@@ -194,8 +194,12 @@ exports.generateBill = async (req, res, next) => {
         y += 16;
         const units = items.reduce((s, it) => s + it.qty, 0);
         const mrpTotal = items.reduce((s, it) => s + it.mrp * it.qty, 0);
-        const total = items.reduce((s, it) => s + it.rate * it.qty, 0);
-        const savings = mrpTotal - total;
+        const rowsTotal = items.reduce((s, it) => s + it.rate * it.qty, 0);
+        const total = session.totalAmount;
+        if (Math.abs(rowsTotal - total) > 0.01) {
+            console.warn(`Bill total mismatch for session ${session.id}: rowsTotal=${rowsTotal}, session.totalAmount=${total}`);
+        }
+        const savings = Math.max(0, mrpTotal - total);
 
         const blockH = 150 + 70;
         if (y + blockH > PH - 50) {
