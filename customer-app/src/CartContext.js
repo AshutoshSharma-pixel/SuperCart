@@ -198,7 +198,9 @@ export const CartProvider = ({ children }) => {
     const downloadBill = async () => {
         if (!session) return;
         try {
-            const url = `${API_URL}/bill/${session.id}`;
+            const url = exitToken
+                ? `${API_URL}/bill/${session.id}?t=${encodeURIComponent(exitToken)}`
+                : `${API_URL}/bill/${session.id}`;
             
             const isAvailable = await Sharing.isAvailableAsync();
             if (!isAvailable) {
