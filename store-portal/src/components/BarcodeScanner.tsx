@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
 import { DecodeHintType, BarcodeFormat, NotFoundException } from '@zxing/library'
 
@@ -7,11 +7,34 @@ interface Props {
     onClose: () => void
 }
 
+function createHints() {
+    const hints = new Map<DecodeHintType, any>()
+    hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+        BarcodeFormat.EAN_13,
+        BarcodeFormat.EAN_8,
+        BarcodeFormat.UPC_A,
+        BarcodeFormat.UPC_E,
+        BarcodeFormat.CODE_128,
+        BarcodeFormat.CODE_39,
+        BarcodeFormat.CODE_93,
+        BarcodeFormat.CODABAR,
+        BarcodeFormat.ITF,
+        BarcodeFormat.QR_CODE,
+        BarcodeFormat.DATA_MATRIX,
+        BarcodeFormat.AZTEC,
+        BarcodeFormat.PDF_417
+    ])
+    hints.set(DecodeHintType.TRY_HARDER, true)
+    return hints
+}
+
 export default function BarcodeScanner({ onDetected, onClose }: Props) {
     const videoRef = useRef<HTMLVideoElement>(null)
     const readerRef = useRef<BrowserMultiFormatReader | null>(null)
     const controlsRef = useRef<IScannerControls | null>(null)
     const streamRef = useRef<MediaStream | null>(null)
+    const fileInputRef = useRef<HTMLInputElement>(null)
+    const [photoError, setPhotoError] = useState<string | null>(null)
 
     useEffect(() => {
         let active = true
@@ -19,11 +42,10 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
                     video: {
-                        facingMode: 'environment',
-                        width: { ideal: 1280 },
-                        height: { ideal: 720 },
-                        focusMode: 'continuous'
-                    } as any
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 },
+                    }
                 })
                 if (!active) { stream.getTracks().forEach(t => t.stop()); return }
                 streamRef.current = stream
@@ -40,25 +62,8 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
                     }
                 }
 
-                const hints = new Map<DecodeHintType, any>()
-                hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-                    BarcodeFormat.EAN_13,
-                    BarcodeFormat.EAN_8,
-                    BarcodeFormat.UPC_A,
-                    BarcodeFormat.UPC_E,
-                    BarcodeFormat.CODE_128,
-                    BarcodeFormat.CODE_39,
-                    BarcodeFormat.CODE_93,
-                    BarcodeFormat.CODABAR,
-                    BarcodeFormat.ITF,
-                    BarcodeFormat.QR_CODE,
-                    BarcodeFormat.DATA_MATRIX,
-                    BarcodeFormat.AZTEC,
-                    BarcodeFormat.PDF_417
-                ])
-                hints.set(DecodeHintType.TRY_HARDER, true)
-
-                const reader = new BrowserMultiFormatReader(hints)
+                const hints = createHints()
+                const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 100 })
                 readerRef.current = reader
                 const controls = await reader.decodeFromVideoElement(videoRef.current!, (result, err) => {
                     if (result && active) {
@@ -88,6 +93,25 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
         if (videoRef.current) videoRef.current.srcObject = null
     }
 
+    async function handlePhotoSelected(e: React.ChangeEvent<HTMLInputElement>) {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (!file) return
+
+        setPhotoError(null)
+        const url = URL.createObjectURL(file)
+        try {
+            const photoReader = new BrowserMultiFormatReader(createHints())
+            const result = await photoReader.decodeFromImageUrl(url)
+            onDetected(result.getText())
+            cleanup()
+        } catch {
+            setPhotoError('Could not read this photo. Try again closer and in better light.')
+        } finally {
+            URL.revokeObjectURL(url)
+        }
+    }
+
     return (
         <div style={overlayStyle} onClick={(e) => e.target === e.currentTarget && onClose()}>
             <div style={modalStyle}>
@@ -100,7 +124,25 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
                     {/* Corner guides */}
                     <div style={crosshairStyle} />
                 </div>
-                <div style={statusStyle}>Point camera at a barcode to scan</div>
+                <div style={statusStyle}>
+                    <div>Point camera at a barcode to scan</div>
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={handlePhotoSelected}
+                        style={{ display: 'none' }}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        style={photoBtnStyle}
+                    >
+                        Take a photo instead
+                    </button>
+                    {photoError && <div style={photoErrorStyle}>{photoError}</div>}
+                </div>
             </div>
         </div>
     )
@@ -112,3 +154,5 @@ const headerStyle: React.CSSProperties = { padding: '18px 20px', borderBottom: '
 const closeBtn: React.CSSProperties = { background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#8890AA', lineHeight: 1 }
 const crosshairStyle: React.CSSProperties = { position: 'absolute', inset: 0, border: '2px solid rgba(200,168,75,0.6)', margin: '25%', borderRadius: 6, boxShadow: '0 0 0 2000px rgba(0,0,0,0.4)' }
 const statusStyle: React.CSSProperties = { padding: '14px 20px', textAlign: 'center', fontSize: 13, color: '#8890AA', background: '#F5F6FA', borderTop: '1px solid #E8EAF0' }
+const photoBtnStyle: React.CSSProperties = { marginTop: 10, padding: '8px 14px', fontSize: 13, fontWeight: 600, color: '#1A1F3A', background: 'white', border: '1px solid #D5D9E5', borderRadius: 8, cursor: 'pointer' }
+const photoErrorStyle: React.CSSProperties = { marginTop: 8, fontSize: 12, color: '#D93025' }
