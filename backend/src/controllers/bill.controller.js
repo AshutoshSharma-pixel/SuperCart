@@ -38,7 +38,7 @@ exports.generateBill = async (req, res, next) => {
         const storeName = session.store?.name || 'SuperMart';
         const storeAddress = session.store?.shopAddress || session.store?.location || null;
         const invoiceNo = 'SC-' + String(session.id).padStart(6, '0');
-        const paidAt = new Date(session.updatedAt);
+        const paidAt = new Date(session.paidAt || session.updatedAt);
         const dateStr = paidAt.toLocaleDateString('en-GB', {
             day: '2-digit',
             month: 'short',

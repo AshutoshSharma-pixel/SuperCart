@@ -8,6 +8,30 @@ const { decryptSecret } = require('../utils/encryption');
 // Note: Global razorpay instance removed to favor store-specific instances in controllers
 
 
+// Server-side cart total in paise, computed from the stored price snapshots.
+async function computeCartPaise(sessionId) {
+    const items = await CartItem.findAll({ where: { sessionId } });
+    return items.reduce(
+        (sum, item) => sum + Math.round(item.finalPriceSnapshot * 100) * item.quantity,
+        0
+    );
+}
+
+function safeEqualHex(a, b) {
+    const bufA = Buffer.from(String(a), 'utf8');
+    const bufB = Buffer.from(String(b), 'utf8');
+    return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+function loadStoreSecret(store) {
+    try {
+        return decryptSecret(store.razorpayKeySecret);
+    } catch (err) {
+        console.error('Decryption failed for store', store.id, err);
+        return null;
+    }
+}
+
 // 1. Create Order
 exports.createOrder = async (req, res, next) => {
     try {
@@ -25,12 +49,27 @@ exports.createOrder = async (req, res, next) => {
             return res.status(400).json({ error: "Store has not configured payment settings" });
         }
 
-        let razorpayKeySecret;
-        try {
-            razorpayKeySecret = decryptSecret(store.razorpayKeySecret);
-        } catch (err) {
-            console.error('Decryption failed for store', store.id, err);
+        const razorpayKeySecret = loadStoreSecret(store);
+        if (!razorpayKeySecret) {
             return res.status(500).json({ error: "Internal server error: payment configuration issue" });
+        }
+
+        // Amount is always recomputed on the server from the cart (paise).
+        const amount = await computeCartPaise(session.id);
+
+        if (amount <= 0) {
+            return res.status(400).json({ error: 'Cart is empty' });
+        }
+
+        // Retry with an unchanged cart: reuse the same Razorpay order.
+        if (session.razorpayOrderId && session.orderAmountPaise === amount) {
+            return res.json({
+                success: true,
+                orderId: session.razorpayOrderId,
+                amount,
+                currency: 'INR',
+                key: store.razorpayKeyId
+            });
         }
 
         const razorpay = new Razorpay({
@@ -38,23 +77,22 @@ exports.createOrder = async (req, res, next) => {
             key_secret: razorpayKeySecret
         });
 
-        // Calculate amount (ensure it matches DB total or recalculate)
-        // For safety, let's recalculate or trust the totalAmount if updated
-        // Razorpay expects amount in paise (multiply by 100)
-        const amount = Math.round(session.totalAmount * 100);
-
-        if (amount <= 0) {
-            return res.status(400).json({ error: 'Cart is empty' });
-        }
-
-        const options = {
-            amount: amount,
+        const order = await razorpay.orders.create({
+            amount,
             currency: 'INR',
-            receipt: `receipt_${sessionId}`,
+            receipt: `receipt_${session.id}`,
+            notes: { sessionId: String(session.id), storeId: String(session.storeId) },
             payment_capture: 1 // Auto capture
-        };
+        });
 
-        const order = await razorpay.orders.create(options);
+        // Bind this order and amount to the session. Cart edits clear them.
+        const [bound] = await Session.update(
+            { razorpayOrderId: order.id, orderAmountPaise: amount },
+            { where: { id: session.id, status: 'ACTIVE' } }
+        );
+        if (!bound) {
+            return res.status(409).json({ error: 'Session changed, please retry' });
+        }
 
         res.json({
             success: true,
@@ -80,73 +118,110 @@ exports.verifyPayment = async (req, res, next) => {
         });
         if (!session) return res.status(404).json({ error: 'Session not found' });
 
+        // Idempotent: the same payment verified again returns the same result.
+        if (session.status !== 'ACTIVE') {
+            if (session.razorpayPaymentId && session.razorpayPaymentId === razorpay_payment_id && session.exitToken) {
+                return res.json({ success: true, status: session.status === 'USED' ? 'USED' : 'PAID', exitToken: session.exitToken });
+            }
+            return res.status(400).json({ error: 'Session is not awaiting payment' });
+        }
+
         const store = session.store;
         if (!store || !store.razorpayKeySecret) {
             return res.status(400).json({ error: "Store has not configured payment settings" });
         }
 
-        let razorpayKeySecret;
-        try {
-            razorpayKeySecret = decryptSecret(store.razorpayKeySecret);
-        } catch (err) {
-            console.error('Decryption failed for store', store.id, err);
+        const razorpayKeySecret = loadStoreSecret(store);
+        if (!razorpayKeySecret) {
             return res.status(500).json({ error: "Internal server error: payment configuration issue" });
         }
 
-        // Verify Signature
-        // content to hash: order_id + "|" + payment_id
-        const body = razorpay_order_id + "|" + razorpay_payment_id;
+        // The order being paid must be the one created for this session...
+        if (!session.razorpayOrderId || session.razorpayOrderId !== razorpay_order_id) {
+            return res.status(400).json({ error: 'Order does not match this session' });
+        }
+
+        // ...and the cart must still total exactly what was charged.
+        const currentAmount = await computeCartPaise(session.id);
+        if (currentAmount <= 0 || currentAmount !== session.orderAmountPaise) {
+            return res.status(400).json({ error: 'Cart changed after payment was started' });
+        }
+
         const expectedSignature = crypto
             .createHmac('sha256', razorpayKeySecret)
-            .update(body.toString())
+            .update(`${razorpay_order_id}|${razorpay_payment_id}`)
             .digest('hex');
 
-        if (expectedSignature === razorpay_signature) {
-            // Success
-            session.status = 'PAID';
-
-            const { deductStock } = require('../utils/stock');
-            const cartItems = await CartItem.findAll({
-                where: { sessionId: session.id },
-                include: [{ model: Product }]
-            });
-
-            // Deduct stock for each item sold
-            for (const item of cartItems) {
-                try {
-                    await deductStock(
-                        item.productId,
-                        session.storeId,
-                        item.quantity,
-                        session.id
-                    );
-                } catch (err) {
-                    // Log but don't fail the payment
-                    console.error(`Stock deduction failed for product ${item.productId}:`, err.message);
-                }
-            }
-
-            session.expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 mins exit time
-
-            // Generate Exit Token
-            const tokenPayload = {
-                sessionId: session.id,
-                amount: session.totalAmount,
-                ts: Date.now()
-            };
-            const token = jwt.sign(tokenPayload, process.env.JWT_SECRET, { expiresIn: '10m' });
-            session.exitToken = token;
-
-            await session.save();
-
-            return res.json({
-                success: true,
-                status: 'PAID',
-                exitToken: token
-            });
-        } else {
+        if (!safeEqualHex(expectedSignature, razorpay_signature)) {
             return res.status(400).json({ error: 'Invalid signature' });
         }
+
+        // Atomically claim the session: only one request can move ACTIVE -> PAID,
+        // and a payment id can be used once (unique column).
+        let claimed;
+        try {
+            [claimed] = await Session.update(
+                {
+                    status: 'PAID',
+                    razorpayPaymentId: razorpay_payment_id,
+                    paidAt: new Date(),
+                    expiresAt: new Date(Date.now() + 10 * 60 * 1000) // 10 mins exit time
+                },
+                {
+                    where: {
+                        id: session.id,
+                        status: 'ACTIVE',
+                        razorpayOrderId: razorpay_order_id,
+                        orderAmountPaise: currentAmount
+                    }
+                }
+            );
+        } catch (err) {
+            if (err.name === 'SequelizeUniqueConstraintError') {
+                return res.status(400).json({ error: 'Payment already used' });
+            }
+            throw err;
+        }
+
+        if (!claimed) {
+            // Lost a race with a concurrent verify for the same session.
+            const fresh = await Session.findByPk(session.id);
+            if (fresh && fresh.razorpayPaymentId === razorpay_payment_id && fresh.exitToken) {
+                return res.json({ success: true, status: 'PAID', exitToken: fresh.exitToken });
+            }
+            return res.status(409).json({ error: 'Payment is being processed, please retry' });
+        }
+
+        // Deduct stock for each item sold (runs once: only the request that won the claim gets here)
+        const { deductStock } = require('../utils/stock');
+        const cartItems = await CartItem.findAll({ where: { sessionId: session.id } });
+        for (const item of cartItems) {
+            try {
+                await deductStock(item.productId, session.storeId, item.quantity, session.id);
+            } catch (err) {
+                // Log but don't fail a payment that already went through
+                console.error(`Stock deduction failed for product ${item.productId}:`, err.message);
+            }
+        }
+
+        const token = jwt.sign(
+            {
+                sessionId: session.id,
+                storeId: session.storeId,
+                type: 'exit',
+                amount: session.totalAmount,
+                ts: Date.now()
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: '10m' }
+        );
+        await Session.update({ exitToken: token }, { where: { id: session.id } });
+
+        return res.json({
+            success: true,
+            status: 'PAID',
+            exitToken: token
+        });
 
     } catch (error) {
         console.error('Verify Error:', error);

@@ -208,6 +208,24 @@ const Session = db.define('session', {
     },
     exitToken: {
         type: Sequelize.TEXT
+    },
+    // Razorpay order created at checkout. While set, the cart is locked.
+    razorpayOrderId: {
+        type: Sequelize.STRING,
+        allowNull: true
+    },
+    orderAmountPaise: {
+        type: Sequelize.INTEGER,
+        allowNull: true
+    },
+    razorpayPaymentId: {
+        type: Sequelize.STRING,
+        allowNull: true,
+        unique: true
+    },
+    paidAt: {
+        type: Sequelize.DATE,
+        allowNull: true
     }
 });
 

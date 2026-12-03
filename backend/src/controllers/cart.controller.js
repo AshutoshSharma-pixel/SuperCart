@@ -172,7 +172,12 @@ async function calculateTotal(sessionId) {
         total += item.finalPriceSnapshot * item.quantity;
     });
     total = Math.round(total * 100) / 100;
-    await Session.update({ totalAmount: total }, { where: { id: sessionId } });
+    // Any cart change invalidates a pending Razorpay order, so a payment made
+    // for an older cart can never finalize a different cart.
+    await Session.update(
+        { totalAmount: total, razorpayOrderId: null, orderAmountPaise: null },
+        { where: { id: sessionId } }
+    );
 }
 
 exports.getCart = async (req, res, next) => {
