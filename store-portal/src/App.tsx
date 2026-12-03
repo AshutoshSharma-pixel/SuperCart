@@ -10,6 +10,10 @@ import Discounts from './pages/Discounts.tsx'
 import Subscription from './pages/Subscription.tsx'
 import PaymentSettings from './pages/PaymentSettings.tsx'
 import Guards from './pages/Guards.tsx'
+import Suppliers from './pages/Suppliers.tsx'
+import Purchases from './pages/Purchases.tsx'
+import Reports from './pages/Reports.tsx'
+import BusinessProfile from './pages/BusinessProfile.tsx'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth()
@@ -33,6 +37,10 @@ export default function App() {
           <Route path="transactions" element={<ActiveStoreRoute><Transactions /></ActiveStoreRoute>} />
           <Route path="products" element={<ActiveStoreRoute><Products /></ActiveStoreRoute>} />
           <Route path="stock" element={<ActiveStoreRoute><StockManagement /></ActiveStoreRoute>} />
+          <Route path="purchases" element={<ActiveStoreRoute><Purchases /></ActiveStoreRoute>} />
+          <Route path="suppliers" element={<ActiveStoreRoute><Suppliers /></ActiveStoreRoute>} />
+          <Route path="reports" element={<ActiveStoreRoute><Reports /></ActiveStoreRoute>} />
+          <Route path="business" element={<ActiveStoreRoute><BusinessProfile /></ActiveStoreRoute>} />
           <Route path="discounts" element={<ActiveStoreRoute><Discounts /></ActiveStoreRoute>} />
           <Route path="subscription" element={<Subscription />} />
           <Route path="payment-settings" element={<ActiveStoreRoute><PaymentSettings /></ActiveStoreRoute>} />

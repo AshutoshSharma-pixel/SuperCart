@@ -23,6 +23,17 @@ export interface Product {
     discountValue: number | null
     isDiscountActive: boolean
     discountExpiresAt: string | null
+    category?: string | null
+    brand?: string | null
+    mrp?: number | null
+    costPrice?: number | null
+    hsnCode?: string | null
+    gstRate?: number
+    unit?: string
+    color?: string | null
+    variantGroup?: string | null
+    batchNumber?: string | null
+    expiryDate?: string | null
 }
 export interface StockLog {
     id: number

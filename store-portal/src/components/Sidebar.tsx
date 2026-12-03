@@ -17,11 +17,19 @@ export default function Sidebar() {
             label: 'INVENTORY', items: [
                 { path: '/products', icon: '⊟', name: 'Products' },
                 { path: '/stock', icon: '↑', name: 'Stock Management' },
+                { path: '/purchases', icon: '🧾', name: 'Purchases' },
+                { path: '/suppliers', icon: '🚚', name: 'Suppliers' },
                 { path: '/discounts', icon: '%', name: 'Discounts' }
             ]
         },
         {
+            label: 'INSIGHTS', items: [
+                { path: '/reports', icon: '📊', name: 'Reports' }
+            ]
+        },
+        {
             label: 'ACCOUNT', items: [
+                { path: '/business', icon: '🏪', name: 'Business and GST' },
                 { path: '/payment-settings', icon: '💳', name: 'Payment Settings' },
                 { path: '/guards', icon: '🛡️', name: 'Guards' },
                 { path: '/subscription', icon: '★', name: 'Subscription' }
