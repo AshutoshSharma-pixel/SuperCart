@@ -71,6 +71,12 @@ exports.verifyExit = async (req, res, next) => {
         }
 
         const { sessionId } = decoded;
+
+        // Tokens issued by the payment flow carry storeId and type 'exit'.
+        if (decoded.type !== 'exit') {
+            return res.json({ verified: false, reason: 'Invalid exit pass' });
+        }
+
         const session = await Session.findByPk(sessionId, {
             include: [
                 { model: Store, attributes: ['name', 'location'] }
@@ -81,12 +87,26 @@ exports.verifyExit = async (req, res, next) => {
             return res.json({ verified: false, reason: 'Session not found' });
         }
 
-        if (session.status !== 'PAID') {
+        // A guard can only clear passes for their own store.
+        if (session.storeId !== req.storeId || decoded.storeId !== req.storeId) {
+            return res.json({ verified: false, reason: 'This exit pass belongs to a different store' });
+        }
+
+        // Atomically mark USED: only one scan can win this update.
+        const [claimed] = await Session.update(
+            { status: 'USED' },
+            { where: { id: session.id, storeId: req.storeId, status: 'PAID' } }
+        );
+
+        if (!claimed) {
             let reason = 'Payment not completed';
-            if (session.status === 'USED') {
+            const fresh = await Session.findByPk(session.id);
+            if (fresh && fresh.status === 'USED') {
                 reason = 'Exit pass already used';
-            } else if (session.status === 'EXPIRED') {
+            } else if (fresh && fresh.status === 'EXPIRED') {
                 reason = 'Session expired';
+            } else if (fresh && fresh.status === 'FLAGGED') {
+                reason = 'Session flagged';
             }
             return res.json({ verified: false, reason });
         }
@@ -111,10 +131,6 @@ exports.verifyExit = async (req, res, next) => {
             guard.shiftScans += 1;
             await guard.save();
         }
-
-        // Mark session as USED
-        session.status = 'USED';
-        await session.save();
 
         res.json({
             verified: true,

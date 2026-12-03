@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
+const { Guard } = require('../models');
 
-module.exports = (req, res, next) => {
+module.exports = async (req, res, next) => {
     const authHeader = req.headers.authorization;
     if (!authHeader) return res.status(401).json({ error: 'No token provided' });
 
@@ -10,8 +11,12 @@ module.exports = (req, res, next) => {
         if (decoded.role !== 'guard') {
             return res.status(403).json({ error: 'Guard access required' });
         }
+        const guard = await Guard.findByPk(decoded.guardId);
+        if (!guard || !guard.isActive) {
+            return res.status(401).json({ error: 'Guard account is not active' });
+        }
         req.guardId = decoded.guardId;
-        req.storeId = decoded.storeId;
+        req.storeId = guard.storeId;
         next();
     } catch (e) {
         return res.status(401).json({ error: 'Invalid or expired token' });
