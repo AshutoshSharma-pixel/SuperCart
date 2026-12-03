@@ -1,5 +1,10 @@
 export const Badge = ({ status }: { status: string }) => {
     const cfg = {
+        ACTIVE: { bg: "rgba(34,197,94,0.12)", color: "#22C55E", border: "rgba(34,197,94,0.25)" },
+        USED: { bg: "rgba(34,197,94,0.12)", color: "#22C55E", border: "rgba(34,197,94,0.25)" },
+        LOCKED: { bg: "rgba(244,63,94,0.12)", color: "#F43F5E", border: "rgba(244,63,94,0.25)" },
+        GRACE: { bg: "rgba(245,158,11,0.12)", color: "#F59E0B", border: "rgba(245,158,11,0.25)" },
+        NO_PLAN: { bg: "rgba(245,158,11,0.12)", color: "#F59E0B", border: "rgba(245,158,11,0.25)" },
         PAID: { bg: "rgba(34,197,94,0.12)", color: "#22C55E", border: "rgba(34,197,94,0.25)" },
         FLAGGED: { bg: "rgba(244,63,94,0.12)", color: "#F43F5E", border: "rgba(244,63,94,0.25)" },
         PENDING: { bg: "rgba(245,158,11,0.12)", color: "#F59E0B", border: "rgba(245,158,11,0.25)" },

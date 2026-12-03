@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { styles } from '../styles';
 import { Badge } from '../components/Badge';
+
+// Subscription state as the customer flow sees it.
+const subscriptionStatus = (store: { isLocked: boolean; planExpiresAt?: string | null; gracePeriodEndsAt?: string | null }) => {
+    if (store.isLocked) return 'LOCKED';
+    if (!store.planExpiresAt) return 'NO_PLAN';
+    const now = Date.now();
+    if (now <= new Date(store.planExpiresAt).getTime()) return 'ACTIVE';
+    if (store.gracePeriodEndsAt && now <= new Date(store.gracePeriodEndsAt).getTime()) return 'GRACE';
+    return 'LOCKED';
+};
 import api from '../api/client';
 
 interface Store {
@@ -63,7 +73,7 @@ const Stores = () => {
                     >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
                             <div style={{ width: 40, height: 40, background: "linear-gradient(135deg, #1A1E30, #252A40)", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>⊞</div>
-                            <Badge status={store.isLocked ? "FLAGGED" : "PAID"} />
+                            <Badge status={subscriptionStatus(store)} />
                         </div>
                         <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4, color: "#F3F4F6" }}>{store.name}</div>
                         <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: "#C9A84C", marginBottom: 12 }}>
@@ -105,7 +115,7 @@ const Stores = () => {
                                 <div style={infoRowStyle}><label style={labelStyle}>License Expiry</label><span style={valStyle}>{selectedStore.planExpiresAt ? new Date(selectedStore.planExpiresAt).toLocaleDateString() : 'No active plan'}</span></div>
                                 <div style={infoRowStyle}><label style={labelStyle}>Operational Status</label>
                                     <div style={{ marginTop: 4 }}>
-                                        <Badge status={selectedStore.isLocked ? "LOCKED" : "ACTIVE"} />
+                                        <Badge status={subscriptionStatus(selectedStore)} />
                                     </div>
                                 </div>
                             </div>

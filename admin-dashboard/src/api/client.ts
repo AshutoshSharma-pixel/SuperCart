@@ -14,6 +14,18 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
+// An expired or invalid admin session sends you back to the login page.
+api.interceptors.response.use(
+    (res) => res,
+    (err) => {
+        if (err.response?.status === 401 && !String(err.config?.url || '').includes('/admin/login')) {
+            localStorage.removeItem('token');
+            window.location.href = '/login';
+        }
+        return Promise.reject(err);
+    }
+);
+
 // Admin Auth
 export const adminLogin = (username: string, password: string) =>
     api.post('/admin/login', { username, password });
