@@ -319,3 +319,24 @@ exports.updateQuantity = async (req, res, next) => {
         next(error);
     }
 };
+
+// Business purchase: the customer adds their GSTIN so the invoice becomes a B2B tax invoice.
+// Only the owner of an ACTIVE session can set it; send { clear: true } to go back to a normal bill.
+exports.setBuyer = async (req, res, next) => {
+    try {
+        const { isValidGstin, stateCodeOf, STATE_CODES } = require('../utils/gst');
+        const session = await Session.findOne({ where: { userId: req.user.id, status: 'ACTIVE' }, order: [['updatedAt', 'DESC']] });
+        if (!session) return res.status(404).json({ error: 'No active cart' });
+        if (req.body.clear) {
+            await session.update({ buyerGstin: null, buyerName: null, placeOfSupply: null });
+            return res.json({ buyerGstin: null, buyerName: null, placeOfSupply: null });
+        }
+        const gstin = String(req.body.gstin || '').trim().toUpperCase();
+        const name = String(req.body.name || '').trim().slice(0, 150);
+        if (!isValidGstin(gstin)) return res.status(400).json({ error: 'That GSTIN is not valid. Check the 15 characters.' });
+        if (!name) return res.status(400).json({ error: 'Business name is required' });
+        const placeOfSupply = stateCodeOf(gstin);
+        await session.update({ buyerGstin: gstin, buyerName: name, placeOfSupply });
+        res.json({ buyerGstin: gstin, buyerName: name, placeOfSupply, state: STATE_CODES[placeOfSupply] });
+    } catch (e) { next(e); }
+};

@@ -87,9 +87,9 @@ describe('Store GST profile', () => {
     test('saves a valid GSTIN and rejects an invalid one', async () => {
         const store = await createTestStore();
         const token = await getStoreToken(store);
-        const ok = await request(app).put('/api/stores/profile/me').set(auth(token)).send({ gstin: '22aaaaa0000a1z5', legalName: 'Test Traders' });
+        const ok = await request(app).put('/api/stores/profile/me').set(auth(token)).send({ gstin: '22aaaaa0000a1zc', legalName: 'Test Traders' });
         expect(ok.status).toBe(200);
-        expect(ok.body.gstin).toBe('22AAAAA0000A1Z5');
+        expect(ok.body.gstin).toBe('22AAAAA0000A1ZC');
         const bad = await request(app).put('/api/stores/profile/me').set(auth(token)).send({ gstin: '123' });
         expect(bad.status).toBe(400);
         expect((await request(app).get('/api/stores/profile/me')).status).toBe(401);
@@ -179,7 +179,7 @@ describe('Invoice numbers, GST snapshot and reports', () => {
     }
 
     beforeEach(async () => {
-        store = await createTestStore({ razorpayKeyId: 'rzp_test_abc', razorpayKeySecret: encryptSecret(SECRET), gstin: '22AAAAA0000A1Z5' });
+        store = await createTestStore({ razorpayKeyId: 'rzp_test_abc', razorpayKeySecret: encryptSecret(SECRET), gstin: '22AAAAA0000A1ZC' });
         token = await getStoreToken(store);
         product = await createTestProduct(store.id, { price: 118, stock: 50, barcode: 'R' + Math.random(), gstRate: 18, hsnCode: '6109', category: 'Clothes', costPrice: 70 });
         customer = await createCustomer();
@@ -245,6 +245,50 @@ describe('Invoice numbers, GST snapshot and reports', () => {
         const otherToken = await getStoreToken(other);
         const empty = await request(app).get('/api/inventory/reports/sales').set(auth(otherToken));
         expect(empty.body.totals.orders).toBe(0);
+    });
+
+    test('B2B: buyer GSTIN is validated, only editable while ACTIVE, and drives IGST', async () => {
+        const sessionId = await startSessionWithItem(customer, store, product, 2);
+        const bad = await request(app).put('/api/cart/buyer').set(customer.headers).send({ gstin: '27AAPFU0939F1ZX', name: 'Acme' });
+        expect(bad.status).toBe(400);
+        const ok = await request(app).put('/api/cart/buyer').set(customer.headers).send({ gstin: '27aapfu0939f1zv', name: 'Acme Traders' });
+        expect(ok.status).toBe(200);
+        expect(ok.body).toMatchObject({ buyerGstin: '27AAPFU0939F1ZV', placeOfSupply: '27', state: 'Maharashtra' });
+
+        const order = await request(app).post('/api/payment/create-order').set(customer.headers).send({ sessionId });
+        const pid = 'pay_' + Math.random().toString(36).slice(2, 12);
+        await request(app).post('/api/payment/verify').set(customer.headers).send({
+            sessionId, razorpay_order_id: order.body.orderId, razorpay_payment_id: pid, razorpay_signature: sign(order.body.orderId, pid, SECRET)
+        }).expect(200);
+
+        // Paid: buyer can no longer be changed
+        expect((await request(app).put('/api/cart/buyer').set(customer.headers).send({ gstin: '29AAFCD5862R1ZR', name: 'X' })).status).toBe(404);
+
+        const gst = await request(app).get('/api/inventory/reports/gst').set(auth(token));
+        expect(gst.body.totals).toMatchObject({ taxable: 200, cgst: 0, sgst: 0, igst: 36, total: 236 });
+        expect(gst.body.split.b2b).toMatchObject({ invoices: 1, igst: 36 });
+        expect(gst.body.split.b2c.invoices).toBe(0);
+
+        const pdf = await request(app).get(`/api/bill/${sessionId}`).set(customer.headers).buffer().parse((r, cb) => {
+            const c = []; r.on('data', d => c.push(d)); r.on('end', () => cb(null, Buffer.concat(c)));
+        });
+        expect(pdf.status).toBe(200);
+    });
+
+    test('B2B: same-state buyer gets CGST + SGST, and the buyer can be cleared', async () => {
+        const sessionId = await startSessionWithItem(customer, store, product, 1);
+        await request(app).put('/api/cart/buyer').set(customer.headers).send({ gstin: '22BBBBB1111B1ZX', name: 'Local Co' }).expect(200);
+        const cleared = await request(app).put('/api/cart/buyer').set(customer.headers).send({ clear: true });
+        expect(cleared.body.buyerGstin).toBeNull();
+        await request(app).put('/api/cart/buyer').set(customer.headers).send({ gstin: '22BBBBB1111B1ZX', name: 'Local Co' }).expect(200);
+        const order = await request(app).post('/api/payment/create-order').set(customer.headers).send({ sessionId });
+        const pid = 'pay_' + Math.random().toString(36).slice(2, 12);
+        await request(app).post('/api/payment/verify').set(customer.headers).send({
+            sessionId, razorpay_order_id: order.body.orderId, razorpay_payment_id: pid, razorpay_signature: sign(order.body.orderId, pid, SECRET)
+        }).expect(200);
+        const gst = await request(app).get('/api/inventory/reports/gst').set(auth(token));
+        expect(gst.body.totals).toMatchObject({ cgst: 9, sgst: 9, igst: 0 });
+        expect(gst.body.split.b2b.invoices).toBe(1);
     });
 
     test('report date range is validated', async () => {

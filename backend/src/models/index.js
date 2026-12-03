@@ -26,6 +26,8 @@ const Store = db.define('store', {
     gstin: { type: Sequelize.STRING(15), allowNull: true },
     legalName: { type: Sequelize.STRING, allowNull: true },
     invoiceFy: { type: Sequelize.STRING(4), allowNull: true },
+    city: { type: Sequelize.STRING, allowNull: true },
+    pincode: { type: Sequelize.STRING(6), allowNull: true },
     invoiceCounter: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
     name: {
         type: Sequelize.STRING,
@@ -211,6 +213,9 @@ const StockLog = db.define('stock_log', {
 
 const Session = db.define('session', {
     invoiceNumber: { type: Sequelize.STRING(16), allowNull: true },
+    buyerGstin: { type: Sequelize.STRING(15), allowNull: true },
+    buyerName: { type: Sequelize.STRING, allowNull: true },
+    placeOfSupply: { type: Sequelize.STRING(2), allowNull: true },
     status: {
         type: Sequelize.ENUM('ACTIVE', 'PAID', 'USED', 'EXPIRED', 'FLAGGED'),
         defaultValue: 'ACTIVE'

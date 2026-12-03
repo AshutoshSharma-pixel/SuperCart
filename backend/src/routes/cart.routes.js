@@ -13,6 +13,7 @@ router.get('/current', ctrl.getCurrentSession);
 router.post('/add', validateAddToCart, ctrl.addToCart);
 router.post('/remove', validateRemoveFromCart, ctrl.removeFromCart);
 router.put('/quantity', validateUpdateQuantity, ctrl.updateQuantity);
+router.put('/buyer', ctrl.setBuyer);
 router.get('/:sessionId', ctrl.getCart);
 
 module.exports = router;

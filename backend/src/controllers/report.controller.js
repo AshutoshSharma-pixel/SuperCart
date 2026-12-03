@@ -1,6 +1,7 @@
 const db = require('../config/database');
 const { QueryTypes } = require('sequelize');
-const { round2, summarizeByRate } = require('../utils/gst');
+const { Store } = require('../models');
+const { round2, summarizeByRate, isInterState } = require('../utils/gst');
 
 // Dates are interpreted as Indian calendar days (IST).
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -85,8 +86,9 @@ exports.gst = async (req, res, next) => {
     try {
         const r = readRange(req.query);
         if (r.error) return res.status(400).json({ error: r.error });
+        const store = await Store.findByPk(req.storeId, { attributes: ['gstin'] });
         const rows = await db.query(
-            `SELECT s."id" AS "sessionId", ci."gstRateSnapshot" AS rate, ci."hsnSnapshot" AS hsn,
+            `SELECT s."id" AS "sessionId", s."buyerGstin", s."placeOfSupply", ci."gstRateSnapshot" AS rate, ci."hsnSnapshot" AS hsn,
                     (ci."quantity" * ci."finalPriceSnapshot")::float AS amount
              FROM cart_items ci JOIN sessions s ON s."id" = ci."sessionId"
              WHERE ${PAID_SQL}`,
@@ -94,25 +96,31 @@ exports.gst = async (req, res, next) => {
 
         const bySession = new Map();
         for (const row of rows) {
-            if (!bySession.has(row.sessionId)) bySession.set(row.sessionId, []);
-            bySession.get(row.sessionId).push({ amount: row.amount, rate: row.rate, hsn: row.hsn });
+            if (!bySession.has(row.sessionId)) {
+                bySession.set(row.sessionId, { b2b: !!row.buyerGstin, inter: isInterState(store && store.gstin, row.placeOfSupply), lines: [] });
+            }
+            bySession.get(row.sessionId).lines.push({ amount: row.amount, rate: row.rate, hsn: row.hsn });
         }
+        const blank = () => ({ taxable: 0, cgst: 0, sgst: 0, igst: 0, total: 0 });
+        const add = (t, g) => {
+            for (const k of ['taxable', 'cgst', 'sgst', 'igst', 'total']) t[k] = round2(t[k] + g[k]);
+            return t;
+        };
         const acc = new Map();
-        for (const lines of bySession.values()) {
-            for (const g of summarizeByRate(lines)) {
+        const split = { b2b: { ...blank(), invoices: 0 }, b2c: { ...blank(), invoices: 0 } };
+        for (const inv of bySession.values()) {
+            const bucket = inv.b2b ? split.b2b : split.b2c;
+            bucket.invoices += 1;
+            for (const g of summarizeByRate(inv.lines, inv.inter)) {
                 const key = `${g.rate}|${g.hsn}`;
-                const cur = acc.get(key) || { rate: g.rate, hsn: g.hsn, taxable: 0, cgst: 0, sgst: 0, total: 0 };
-                cur.taxable = round2(cur.taxable + g.taxable); cur.cgst = round2(cur.cgst + g.cgst);
-                cur.sgst = round2(cur.sgst + g.sgst); cur.total = round2(cur.total + g.total);
-                acc.set(key, cur);
+                const cur = acc.get(key) || { rate: g.rate, hsn: g.hsn, ...blank() };
+                acc.set(key, add(cur, g));
+                add(bucket, g);
             }
         }
         const rowsOut = [...acc.values()].sort((a, b) => a.rate - b.rate || a.hsn.localeCompare(b.hsn));
-        const totals = rowsOut.reduce((t, g) => ({
-            taxable: round2(t.taxable + g.taxable), cgst: round2(t.cgst + g.cgst),
-            sgst: round2(t.sgst + g.sgst), total: round2(t.total + g.total)
-        }), { taxable: 0, cgst: 0, sgst: 0, total: 0 });
-        res.json({ from: r.from, to: r.to, invoices: bySession.size, rows: rowsOut, totals });
+        const totals = rowsOut.reduce((t, g) => add(t, g), blank());
+        res.json({ from: r.from, to: r.to, invoices: bySession.size, rows: rowsOut, totals, split });
     } catch (e) { next(e); }
 };
 

@@ -27,12 +27,25 @@ describe('GST maths (inclusive prices)', () => {
         expect(rows[0].total).toBe(315);
     });
     test('GSTIN and HSN validation', () => {
-        expect(isValidGstin('22AAAAA0000A1Z5')).toBe(true);
+        expect(isValidGstin('22AAAAA0000A1ZC')).toBe(true);
         expect(isValidGstin('22AAAAA0000A1X5')).toBe(false);
         expect(isValidGstin('nope')).toBe(false);
         expect(isValidHsn('1101')).toBe(true);
         expect(isValidHsn('110')).toBe(false);
         expect(isValidHsn('11a1')).toBe(false);
+    });
+    test('GSTIN check character follows the official algorithm', () => {
+        expect(isValidGstin('27AAPFU0939F1ZV')).toBe(true);   // known real-format GSTIN
+        expect(isValidGstin('29AAFCD5862R1ZR')).toBe(true);
+        expect(isValidGstin('27AAPFU0939F1ZX')).toBe(false);  // wrong check character
+        expect(isValidGstin('99AAPFU0939F1ZV')).toBe(false);  // unknown state code
+    });
+    test('inter-state supply uses IGST', () => {
+        const { splitInclusive, isInterState } = require('../../src/utils/gst');
+        expect(splitInclusive(118, 18, true)).toMatchObject({ taxable: 100, igst: 18, cgst: 0, sgst: 0 });
+        expect(isInterState('22AAAAA0000A1ZC', '27')).toBe(true);
+        expect(isInterState('22AAAAA0000A1ZC', '22')).toBe(false);
+        expect(isInterState('22AAAAA0000A1ZC', null)).toBe(false);
     });
     test('Indian financial year rolls over on 1 April (IST)', () => {
         expect(financialYear(new Date('2026-03-31T10:00:00Z'))).toBe('2526');

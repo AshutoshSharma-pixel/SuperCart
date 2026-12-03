@@ -3,7 +3,7 @@ const path = require('path');
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
 const { Session, Product, CartItem, Store } = require('../models');
-const { summarizeByRate } = require('../utils/gst');
+const { summarizeByRate, isInterState, STATE_CODES } = require('../utils/gst');
 const { assignInvoiceNumber } = require('../utils/invoice');
 
 const FONT_REG = path.join(__dirname, '../../assets/fonts/Inter-Regular.otf');
@@ -136,7 +136,13 @@ exports.generateBill = async (req, res, next) => {
         let y = 40;
         text(storeName, M, y, { font: 'Bold', size: 20, width: 330 });
         y += 28;
-        const addr = [legalName && legalName !== storeName ? legalName : null, storeAddress, gstin ? `GSTIN: ${gstin}` : null].filter(Boolean);
+        const interState = isInterState(gstin, session.placeOfSupply);
+        const addr = [
+            legalName && legalName !== storeName ? legalName : null, storeAddress, gstin ? `GSTIN: ${gstin}` : null,
+            session.buyerGstin ? `Billed to: ${session.buyerName || 'Registered buyer'}` : null,
+            session.buyerGstin ? `Buyer GSTIN: ${session.buyerGstin}` : null,
+            session.buyerGstin && session.placeOfSupply ? `Place of supply: ${STATE_CODES[session.placeOfSupply] || ''} (${session.placeOfSupply})` : null
+        ].filter(Boolean);
         addr.forEach((line) => {
             text(line, M, y, { size: 9, color: MUTED, width: 330 });
             y += 13;
@@ -254,14 +260,14 @@ exports.generateBill = async (req, res, next) => {
         }
 
         // ---------- GST summary (prices include GST; tax is backed out per rate) ----------
-        const taxRows = summarizeByRate(items.map((it) => ({ amount: it.rate * it.qty, rate: it.gstRate, hsn: '' })));
+        const taxRows = summarizeByRate(items.map((it) => ({ amount: it.rate * it.qty, rate: it.gstRate, hsn: '' })), interState);
         if (taxRows.some((r) => r.rate > 0)) {
             const need = 40 + taxRows.length * 15;
             if (y + need > PH - 60) { doc.addPage(); y = 40; }
             text('TAX SUMMARY', M, y, { font: 'Bold', size: 8, color: MUTED, spacing: 2 });
             y += 14;
             const tc = [M, M + 90, M + 220, M + 330, M + 430];
-            ['GST RATE', 'TAXABLE VALUE', 'CGST', 'SGST', 'TOTAL TAX'].forEach((h, i) => {
+            (interState ? ['GST RATE', 'TAXABLE VALUE', 'IGST', '', 'TOTAL TAX'] : ['GST RATE', 'TAXABLE VALUE', 'CGST', 'SGST', 'TOTAL TAX']).forEach((h, i) => {
                 text(h, tc[i], y, { font: 'Med', size: 7.5, color: MUTED, spacing: 1, width: 100 });
             });
             y += 12;
@@ -270,9 +276,13 @@ exports.generateBill = async (req, res, next) => {
             taxRows.forEach((r) => {
                 text(`${r.rate}%`, tc[0], y, { size: 9, width: 80 });
                 text(money(r.taxable), tc[1], y, { size: 9, width: 120 });
-                text(money(r.cgst), tc[2], y, { size: 9, width: 100 });
-                text(money(r.sgst), tc[3], y, { size: 9, width: 90 });
-                text(money(r.cgst + r.sgst), tc[4], y, { size: 9, width: 90 });
+                if (interState) {
+                    text(money(r.igst), tc[2], y, { size: 9, width: 100 });
+                } else {
+                    text(money(r.cgst), tc[2], y, { size: 9, width: 100 });
+                    text(money(r.sgst), tc[3], y, { size: 9, width: 90 });
+                }
+                text(money(r.cgst + r.sgst + r.igst), tc[4], y, { size: 9, width: 90 });
                 y += 15;
             });
             y += 8;
