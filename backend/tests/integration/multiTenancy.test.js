@@ -1,6 +1,6 @@
 const request = require('supertest');
 const app = require('../../src/app');
-const { createTestStore, createTestUser, createTestProduct } = require('../helpers');
+const { createTestStore, createCustomer, createTestProduct } = require('../helpers');
 
 describe('Multi-Tenancy Isolation', () => {
     let storeA, storeB, userA, userB;
@@ -8,18 +8,20 @@ describe('Multi-Tenancy Isolation', () => {
     beforeEach(async () => {
         storeA = await createTestStore();
         storeB = await createTestStore();
-        userA = await createTestUser();
-        userB = await createTestUser();
+        userA = await createCustomer();
+        userB = await createCustomer();
     });
 
     test('sessions are isolated per store', async () => {
         const sessionA = await request(app)
             .post('/api/cart/start')
-            .send({ userId: userA.id, storeId: storeA.id });
+            .set(userA.headers)
+            .send({ shopId: storeA.shopId });
 
         const sessionB = await request(app)
             .post('/api/cart/start')
-            .send({ userId: userB.id, storeId: storeB.id });
+            .set(userB.headers)
+            .send({ shopId: storeB.shopId });
 
         expect(sessionA.body.storeId).toBe(storeA.id);
         expect(sessionB.body.storeId).toBe(storeB.id);
@@ -32,11 +34,13 @@ describe('Multi-Tenancy Isolation', () => {
         // Start session in store A
         const sessionRes = await request(app)
             .post('/api/cart/start')
-            .send({ userId: userA.id, storeId: storeA.id });
+            .set(userA.headers)
+            .send({ shopId: storeA.shopId });
 
         // Try to add store B's product in store A session
         const res = await request(app)
             .post('/api/cart/add')
+            .set(userA.headers)
             .send({ sessionId: sessionRes.body.id, barcode: 'ONLY-IN-B', quantity: 1 });
 
         expect(res.status).toBe(404); // Product not found in this store
@@ -48,7 +52,8 @@ describe('Multi-Tenancy Isolation', () => {
         // Store A should still work
         const res = await request(app)
             .post('/api/cart/start')
-            .send({ userId: userA.id, storeId: storeA.id });
+            .set(userA.headers)
+            .send({ shopId: storeA.shopId });
 
         expect(res.status).toBe(200);
     });

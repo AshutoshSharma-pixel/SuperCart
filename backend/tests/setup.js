@@ -1,4 +1,13 @@
 require('dotenv').config();
+
+// Firebase ID tokens are faked in tests: "Bearer test-uid:<uid>" authenticates as <uid>.
+jest.mock('../src/utils/firebase', () => ({
+  verifyIdToken: async (token) => {
+    if (typeof token !== 'string' || !token.startsWith('test-uid:')) throw new Error('invalid token');
+    return { uid: token.slice('test-uid:'.length) };
+  }
+}));
+
 const { authLimiter, paymentLimiter, generalLimiter } = require('../src/middleware/rateLimiter');
 
 const db = require('../src/config/database');
@@ -14,7 +23,10 @@ beforeAll(async () => {
         "stores", 
         "products", 
         "sessions", 
-        "cart_items" 
+        "cart_items",
+        "guards",
+        "stock_logs",
+        "subscription_payments"
       RESTART IDENTITY CASCADE;
     `);
   } catch (err) {

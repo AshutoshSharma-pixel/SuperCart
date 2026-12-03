@@ -24,11 +24,23 @@ describe('POST /api/auth/store-login', () => {
         expect(res.status).toBe(401);
     });
 
-    test('rejects locked store', async () => {
+    test('locked store can still log in (so it can renew), but is marked locked', async () => {
         await store.update({ isLocked: true });
         const res = await request(app)
             .post('/api/auth/store-login')
             .send({ shopId: store.shopId, password: 'TestPass123' });
+        expect(res.status).toBe(200);
+        expect(res.body.store.isLocked).toBe(true);
+    });
+
+    test('locked store is blocked from operational routes', async () => {
+        await store.update({ isLocked: true });
+        const login = await request(app)
+            .post('/api/auth/store-login')
+            .send({ shopId: store.shopId, password: 'TestPass123' });
+        const res = await request(app)
+            .get('/api/products/store')
+            .set('Authorization', `Bearer ${login.body.token}`);
         expect(res.status).toBe(403);
     });
 

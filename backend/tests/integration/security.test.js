@@ -1,6 +1,6 @@
 const request = require('supertest');
 const app = require('../../src/app');
-const { createTestStore } = require('../helpers');
+const { createTestStore, createCustomer } = require('../helpers');
 
 describe('Security', () => {
     test('admin routes reject unauthenticated requests', async () => {
@@ -40,16 +40,43 @@ describe('Security', () => {
     });
 
     test('input validation rejects garbage data', async () => {
+        const customer = await createCustomer();
         const res = await request(app)
             .post('/api/cart/add')
+            .set(customer.headers)
             .send({ sessionId: 'not-a-number', barcode: '', quantity: -5 });
         expect(res.status).toBe(400);
         expect(res.body.details).toBeDefined();
     });
 
-    test('exit token cannot be reused', async () => {
-        // This test requires a full flow — skip in unit test, mark for E2E
-        // Documented here as reminder
-        expect(true).toBe(true);
+    test('legacy unauthenticated verification routes are gone', async () => {
+        const a = await request(app).post('/api/verification/verify-exit').send({ token: 'x' });
+        const b = await request(app).post('/api/verification/mark-mismatch').send({ sessionId: 1 });
+        expect(a.status).toBe(404);
+        expect(b.status).toBe(404);
+    });
+
+    test('admin login refuses to work when credentials are not configured', async () => {
+        const u = process.env.ADMIN_USERNAME, p = process.env.ADMIN_PASSWORD;
+        delete process.env.ADMIN_USERNAME;
+        delete process.env.ADMIN_PASSWORD;
+        try {
+            const res = await request(app).post('/api/admin/login').send({});
+            expect(res.status).toBe(503);
+            expect(res.body.token).toBeUndefined();
+        } finally {
+            process.env.ADMIN_USERNAME = u;
+            process.env.ADMIN_PASSWORD = p;
+        }
+    });
+
+    test('admin login rejects wrong password and accepts the right one', async () => {
+        const bad = await request(app).post('/api/admin/login')
+            .send({ username: process.env.ADMIN_USERNAME, password: 'nope' });
+        expect(bad.status).toBe(401);
+        const ok = await request(app).post('/api/admin/login')
+            .send({ username: process.env.ADMIN_USERNAME, password: process.env.ADMIN_PASSWORD });
+        expect(ok.status).toBe(200);
+        expect(ok.body.token).toBeDefined();
     });
 });
