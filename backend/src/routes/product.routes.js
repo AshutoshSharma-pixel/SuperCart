@@ -16,6 +16,7 @@ router.get('/', ctrl.getProductByBarcode);
 
 // Store owner — all require auth + active subscription
 router.get('/store', storeAuth, checkSubscription, ctrl.getStoreProducts);
+router.post('/bulk', storeAuth, checkSubscription, ctrl.bulkImport);
 router.post('/', storeAuth, checkSubscription, validateAddProduct, ctrl.addProduct);
 router.put('/:id', storeAuth, checkSubscription, validateUpdateProduct, ctrl.updateProduct);
 router.delete('/:id', storeAuth, checkSubscription, ctrl.deleteProduct);

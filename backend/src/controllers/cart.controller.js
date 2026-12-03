@@ -56,6 +56,8 @@ exports.addToCart = async (req, res, next) => {
             existingItem.discountType = priceInfo.discountType;
             existingItem.discountValue = priceInfo.discountValue;
             existingItem.savings = priceInfo.savings;
+            existingItem.hsnSnapshot = product.hsnCode || null;
+            existingItem.gstRateSnapshot = product.gstRate || 0;
             await existingItem.save();
             console.log(`Updated CartItem ${existingItem.id}: quantity=${existingItem.quantity}, finalPriceSnapshot=${existingItem.finalPriceSnapshot}`);
         } else {
@@ -68,7 +70,9 @@ exports.addToCart = async (req, res, next) => {
                 discountApplied: priceInfo.discountApplied,
                 discountType: priceInfo.discountType,
                 discountValue: priceInfo.discountValue,
-                savings: priceInfo.savings
+                savings: priceInfo.savings,
+                hsnSnapshot: product.hsnCode || null,
+                gstRateSnapshot: product.gstRate || 0
             });
             console.log(`Created new CartItem for sessionId=${sessionId}, productId=${product.id}, quantity=${qty}`);
         }

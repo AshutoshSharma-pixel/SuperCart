@@ -202,6 +202,13 @@ exports.verifyPayment = async (req, res, next) => {
             }
         }
 
+        try {
+            await require('../utils/invoice').assignInvoiceNumber(session.id);
+        } catch (err) {
+            // The bill assigns it lazily if this fails; never fail a payment over it
+            console.error('Invoice number assignment failed:', err.message);
+        }
+
         const token = signExitToken(session);
         await Session.update({ exitToken: token }, { where: { id: session.id } });
 

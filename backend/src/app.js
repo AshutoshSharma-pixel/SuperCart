@@ -51,6 +51,7 @@ app.use(helmet({
 }));
 
 app.use(morgan('dev'));
+app.use('/api/products/bulk', express.json({ limit: '2mb' }));
 app.use(express.json());
 
 const { authLimiter, paymentLimiter, subscriptionLimiter, generalLimiter } = require('./middleware/rateLimiter');
@@ -73,6 +74,7 @@ app.get('/', (req, res) => {
 app.use('/api/auth', authLimiter, require('./routes/auth.routes'));
 app.use('/api/stores', require('./routes/store.routes'));
 app.use('/api/products', require('./routes/product.routes'));
+app.use('/api/inventory', require('./routes/inventory.routes'));
 app.use('/api/cart', require('./routes/cart.routes'));
 app.use('/api/payment/create-order', paymentLimiter);
 app.use('/api/payment/verify', paymentLimiter);

@@ -26,7 +26,10 @@ beforeAll(async () => {
         "cart_items",
         "guards",
         "stock_logs",
-        "subscription_payments"
+        "subscription_payments",
+        "suppliers",
+        "purchase_orders",
+        "purchase_order_items"
       RESTART IDENTITY CASCADE;
     `);
   } catch (err) {

@@ -23,6 +23,10 @@ const User = db.define('user', {
 });
 
 const Store = db.define('store', {
+    gstin: { type: Sequelize.STRING(15), allowNull: true },
+    legalName: { type: Sequelize.STRING, allowNull: true },
+    invoiceFy: { type: Sequelize.STRING(4), allowNull: true },
+    invoiceCounter: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
     name: {
         type: Sequelize.STRING,
         allowNull: false
@@ -89,6 +93,17 @@ const Store = db.define('store', {
 });
 
 const Product = db.define('product', {
+    category: { type: Sequelize.STRING, allowNull: true },
+    brand: { type: Sequelize.STRING, allowNull: true },
+    mrp: { type: Sequelize.FLOAT, allowNull: true },
+    costPrice: { type: Sequelize.FLOAT, allowNull: true },
+    hsnCode: { type: Sequelize.STRING(8), allowNull: true },
+    gstRate: { type: Sequelize.FLOAT, allowNull: false, defaultValue: 0 },
+    unit: { type: Sequelize.STRING(10), allowNull: false, defaultValue: 'pcs' },
+    color: { type: Sequelize.STRING, allowNull: true },
+    variantGroup: { type: Sequelize.STRING, allowNull: true },
+    batchNumber: { type: Sequelize.STRING, allowNull: true },
+    expiryDate: { type: Sequelize.DATEONLY, allowNull: true },
     barcode: {
         type: Sequelize.STRING,
         allowNull: false
@@ -194,6 +209,7 @@ const StockLog = db.define('stock_log', {
 });
 
 const Session = db.define('session', {
+    invoiceNumber: { type: Sequelize.STRING(16), allowNull: true },
     status: {
         type: Sequelize.ENUM('ACTIVE', 'PAID', 'USED', 'EXPIRED', 'FLAGGED'),
         defaultValue: 'ACTIVE'
@@ -230,6 +246,8 @@ const Session = db.define('session', {
 });
 
 const CartItem = db.define('cart_item', {
+    hsnSnapshot: { type: Sequelize.STRING(8), allowNull: true },
+    gstRateSnapshot: { type: Sequelize.FLOAT, allowNull: false, defaultValue: 0 },
     quantity: {
         type: Sequelize.INTEGER,
         defaultValue: 1
@@ -311,4 +329,41 @@ const Guard = db.define('guard', {
 Guard.belongsTo(Store, { foreignKey: 'storeId' });
 Store.hasMany(Guard, { foreignKey: 'storeId' });
 
-module.exports = { User, Store, Product, Session, CartItem, StockLog, Guard, SubscriptionPayment };
+
+// Suppliers and purchase orders (stock coming in)
+const Supplier = db.define('supplier', {
+    storeId: { type: Sequelize.INTEGER, allowNull: false },
+    name: { type: Sequelize.STRING, allowNull: false },
+    phone: { type: Sequelize.STRING, allowNull: true },
+    email: { type: Sequelize.STRING, allowNull: true },
+    gstin: { type: Sequelize.STRING(15), allowNull: true },
+    address: { type: Sequelize.TEXT, allowNull: true },
+    notes: { type: Sequelize.TEXT, allowNull: true },
+    isActive: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: true }
+});
+Supplier.belongsTo(Store, { foreignKey: 'storeId' });
+
+const PurchaseOrder = db.define('purchase_order', {
+    storeId: { type: Sequelize.INTEGER, allowNull: false },
+    supplierId: { type: Sequelize.INTEGER, allowNull: true },
+    poNumber: { type: Sequelize.STRING, allowNull: false },
+    status: { type: Sequelize.STRING, allowNull: false, defaultValue: 'DRAFT' }, // DRAFT, ORDERED, RECEIVED, CANCELLED
+    supplierInvoiceNo: { type: Sequelize.STRING, allowNull: true },
+    notes: { type: Sequelize.TEXT, allowNull: true },
+    orderedAt: { type: Sequelize.DATE, allowNull: true },
+    receivedAt: { type: Sequelize.DATE, allowNull: true }
+});
+PurchaseOrder.belongsTo(Store, { foreignKey: 'storeId' });
+PurchaseOrder.belongsTo(Supplier, { foreignKey: 'supplierId' });
+
+const PurchaseOrderItem = db.define('purchase_order_item', {
+    purchaseOrderId: { type: Sequelize.INTEGER, allowNull: false },
+    productId: { type: Sequelize.INTEGER, allowNull: false },
+    quantity: { type: Sequelize.INTEGER, allowNull: false },
+    costPrice: { type: Sequelize.FLOAT, allowNull: false, defaultValue: 0 }
+});
+PurchaseOrder.hasMany(PurchaseOrderItem, { foreignKey: 'purchaseOrderId', as: 'items' });
+PurchaseOrderItem.belongsTo(PurchaseOrder, { foreignKey: 'purchaseOrderId' });
+PurchaseOrderItem.belongsTo(Product, { foreignKey: 'productId' });
+
+module.exports = { User, Store, Product, Session, CartItem, StockLog, Guard, SubscriptionPayment, Supplier, PurchaseOrder, PurchaseOrderItem };
