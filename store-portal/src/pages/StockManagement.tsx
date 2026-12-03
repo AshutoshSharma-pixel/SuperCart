@@ -14,6 +14,8 @@ export default function StockManagement() {
     const [receiveBarcode, setReceiveBarcode] = useState('')
     const [receiveProduct, setReceiveProduct] = useState<Product | null>(null)
     const [receiveQty, setReceiveQty] = useState('')
+    const [receiveBatch, setReceiveBatch] = useState('')
+    const [receiveExpiry, setReceiveExpiry] = useState('')
 
     // Adjust Stock Form
     const [adjustProductId, setAdjustProductId] = useState('')
@@ -92,9 +94,15 @@ export default function StockManagement() {
         e.preventDefault()
         if (!receiveProduct || !receiveQty) return alert('Select product and quantity')
         try {
-            await api.post(`/products/${receiveProduct.id}/receive`, { quantity: parseInt(receiveQty) })
+            await api.post(`/products/${receiveProduct.id}/receive`, {
+                quantity: parseInt(receiveQty),
+                ...(receiveBatch ? { batchNumber: receiveBatch } : {}),
+                ...(receiveExpiry ? { expiryDate: receiveExpiry } : {})
+            })
             setReceiveBarcode('')
             setReceiveQty('')
+            setReceiveBatch('')
+            setReceiveExpiry('')
             setReceiveProduct(null)
             fetchData()
         } catch (err) {
@@ -150,6 +158,17 @@ export default function StockManagement() {
                         <div>
                             <label style={labelStyle}>Product</label>
                             <input style={{ ...inputStyle, background: 'var(--bg)', color: receiveProduct ? 'var(--ink)' : 'var(--mut)' }} readOnly value={receiveProduct ? receiveProduct.name : 'No product found'} />
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 8 }}>
+                            <div style={{ flex: 1 }}>
+                                <label style={labelStyle}>Batch no. (optional)</label>
+                                <input style={inputStyle} value={receiveBatch} onChange={e => setReceiveBatch(e.target.value)} placeholder="B2401" />
+                            </div>
+                            <div style={{ flex: 1 }}>
+                                <label style={labelStyle}>Expiry (optional)</label>
+                                <input style={inputStyle} type="date" value={receiveExpiry} onChange={e => setReceiveExpiry(e.target.value)} />
+                            </div>
                         </div>
 
                         <div>

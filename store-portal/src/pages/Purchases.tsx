@@ -6,7 +6,7 @@ import { Card, Field, Modal, inputStyle, btnStyle, primaryBtn, linkBtn, money, e
 
 interface PoItem { id: number; productId: number; quantity: number; costPrice: number; product?: { name: string; barcode: string; unit: string } }
 interface Po { id: number; poNumber: string; status: 'DRAFT' | 'ORDERED' | 'RECEIVED' | 'CANCELLED'; total: number; createdAt: string; receivedAt: string | null; notes: string | null; supplierInvoiceNo: string | null; supplier?: { id: number; name: string } | null; items: PoItem[] }
-interface Line { productId: number; name: string; barcode: string; quantity: string; costPrice: string }
+interface Line { productId: number; name: string; barcode: string; quantity: string; costPrice: string; batchNumber: string; expiryDate: string }
 interface Supplier { id: number; name: string; isActive: boolean }
 
 const tone = (s: Po['status']) => (s === 'RECEIVED' ? 'success' : s === 'CANCELLED' ? 'error' : s === 'ORDERED' ? 'info' : 'warning')
@@ -40,15 +40,15 @@ export default function Purchases() {
     }, [search, products, lines])
 
     const addLine = (p: Product, qty = '1') => {
-        setLines(l => [...l, { productId: p.id, name: p.name, barcode: p.barcode, quantity: qty, costPrice: p.costPrice != null ? String(p.costPrice) : '' }])
+        setLines(l => [...l, { productId: p.id, name: p.name, barcode: p.barcode, quantity: qty, costPrice: p.costPrice != null ? String(p.costPrice) : '', batchNumber: '', expiryDate: '' }])
         setSearch('')
     }
     const addLowStock = () => {
         const low = products.filter(p => p.stock <= p.lowStockThreshold && !lines.some(l => l.productId === p.id))
-        setLines(l => [...l, ...low.map(p => ({ productId: p.id, name: p.name, barcode: p.barcode, quantity: String(Math.max(p.lowStockThreshold * 2 - p.stock, 1)), costPrice: p.costPrice != null ? String(p.costPrice) : '' }))])
+        setLines(l => [...l, ...low.map(p => ({ productId: p.id, name: p.name, barcode: p.barcode, quantity: String(Math.max(p.lowStockThreshold * 2 - p.stock, 1)), costPrice: p.costPrice != null ? String(p.costPrice) : '', batchNumber: '', expiryDate: '' }))])
         if (low.length === 0) alert('No low stock items right now.')
     }
-    const patch = (i: number, k: 'quantity' | 'costPrice', v: string) => setLines(l => l.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
+    const patch = (i: number, k: 'quantity' | 'costPrice' | 'batchNumber' | 'expiryDate', v: string) => setLines(l => l.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
     const total = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.costPrice) || 0), 0)
 
     const reset = () => { setCreating(false); setSupplierId(''); setInvoiceNo(''); setNotes(''); setLines([]); setError('') }
@@ -60,7 +60,7 @@ export default function Purchases() {
         try {
             await api.post('/inventory/purchases', {
                 supplierId: supplierId || null, supplierInvoiceNo: invoiceNo || null, notes: notes || null, markOrdered,
-                items: lines.map(l => ({ productId: l.productId, quantity: Number(l.quantity), costPrice: Number(l.costPrice || 0) }))
+                items: lines.map(l => ({ productId: l.productId, quantity: Number(l.quantity), costPrice: Number(l.costPrice || 0), batchNumber: l.batchNumber || undefined, expiryDate: l.expiryDate || undefined }))
             })
             reset(); load()
         } catch (e) { setError(errorText(e, 'Could not save the order')) } finally { setBusy(false) }
@@ -143,12 +143,14 @@ export default function Purchases() {
 
                         {lines.length > 0 && (
                             <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
-                                <thead><tr style={{ textAlign: 'left', color: 'var(--mut)', fontSize: 11 }}><th>PRODUCT</th><th style={{ width: 100 }}>QTY</th><th style={{ width: 120 }}>COST (₹)</th><th style={{ width: 110, textAlign: 'right' }}>AMOUNT</th><th style={{ width: 30 }} /></tr></thead>
+                                <thead><tr style={{ textAlign: 'left', color: 'var(--mut)', fontSize: 11 }}><th>PRODUCT</th><th style={{ width: 100 }}>QTY</th><th style={{ width: 120 }}>COST (₹)</th><th style={{ width: 110 }}>BATCH</th><th style={{ width: 140 }}>EXPIRY</th><th style={{ width: 110, textAlign: 'right' }}>AMOUNT</th><th style={{ width: 30 }} /></tr></thead>
                                 <tbody>{lines.map((l, i) => (
                                     <tr key={l.productId}>
                                         <td style={{ padding: '6px 0' }}>{l.name}<div style={{ fontSize: 11, color: 'var(--mut)' }}>{l.barcode}</div></td>
                                         <td><input style={inputStyle} type="number" min={1} value={l.quantity} onChange={e => patch(i, 'quantity', e.target.value)} /></td>
                                         <td><input style={inputStyle} type="number" min={0} step="0.01" value={l.costPrice} onChange={e => patch(i, 'costPrice', e.target.value)} /></td>
+                                        <td><input style={inputStyle} value={l.batchNumber} onChange={e => patch(i, 'batchNumber', e.target.value)} /></td>
+                                        <td><input style={inputStyle} type="date" value={l.expiryDate} onChange={e => patch(i, 'expiryDate', e.target.value)} /></td>
                                         <td style={{ textAlign: 'right' }}>{money((Number(l.quantity) || 0) * (Number(l.costPrice) || 0))}</td>
                                         <td><button style={{ ...linkBtn, color: 'var(--red)' }} onClick={() => setLines(x => x.filter((_, j) => j !== i))}>✕</button></td>
                                     </tr>

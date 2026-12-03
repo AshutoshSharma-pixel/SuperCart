@@ -33,7 +33,7 @@ export default function Reports() {
     const exportCsv = () => {
         if (!data) return
         if (tab === 'sales') downloadCsv(`sales-${from}-to-${to}.csv`, [['Product', 'Barcode', 'Category', 'Units', 'Revenue', 'Est. profit'], ...data.topProducts.map((p: any) => [p.name, p.barcode, p.category, p.units, p.revenue, p.profit ?? ''])])
-        if (tab === 'gst') downloadCsv(`gst-summary-${from}-to-${to}.csv`, [['GST rate %', 'HSN', 'Taxable value', 'CGST', 'SGST', 'Total'], ...data.rows.map((r: any) => [r.rate, r.hsn, r.taxable, r.cgst, r.sgst, r.total]), ['Total', '', data.totals.taxable, data.totals.cgst, data.totals.sgst, data.totals.total]])
+        if (tab === 'gst') downloadCsv(`gst-summary-${from}-to-${to}.csv`, [['GST rate %', 'HSN', 'Taxable value', 'CGST', 'SGST', 'IGST', 'Total'], ...data.rows.map((r: any) => [r.rate, r.hsn, r.taxable, r.cgst, r.sgst, r.igst, r.total]), ['Total', '', data.totals.taxable, data.totals.cgst, data.totals.sgst, data.totals.igst, data.totals.total]])
         if (tab === 'stock') downloadCsv('stock-valuation.csv', [['Category', 'Products', 'Units', 'Cost value', 'Retail value'], ...data.rows.map((r: any) => [r.category, r.products, r.units, r.costValue, r.retailValue])])
         if (tab === 'expiry') downloadCsv('expiry.csv', [['Product', 'Barcode', 'Batch', 'Expiry', 'Stock'], ...data.items.map((i: any) => [i.name, i.barcode, i.batchNumber ?? '', i.expiryDate, i.stock])])
     }
@@ -63,7 +63,7 @@ export default function Reports() {
             {loading && <div style={{ color: 'var(--mut)' }}>Loading...</div>}
 
             {data && tab === 'sales' && <Sales d={data} />}
-            {data && tab === 'gst' && <Gst d={data} />}
+            {data && tab === 'gst' && <Gst d={data} from={from} to={to} />}
             {data && tab === 'stock' && <Stock d={data} />}
             {data && tab === 'expiry' && <Expiry d={data} />}
         </div>
@@ -121,7 +121,46 @@ function Sales({ d }: { d: any }) {
     )
 }
 
-function Gst({ d }: { d: any }) {
+async function download(path: string, name: string) {
+    const { data } = await api.get(path, { responseType: 'blob' })
+    const url = URL.createObjectURL(data)
+    const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url)
+}
+
+function Exports({ from, to }: { from: string; to: string }) {
+    const [msg, setMsg] = useState('')
+    const [info, setInfo] = useState<any>(null)
+    const run = async (fn: () => Promise<void>) => { setMsg(''); try { await fn() } catch (e) { setMsg(errorText(e, 'Export failed')) } }
+    return (
+        <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--bdr2)' }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Accounting exports for this period</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button style={btnStyle} onClick={() => run(() => download(`/inventory/tally?part=masters&from=${from}&to=${to}`, `tally-masters-${from}-to-${to}.xml`))}>Tally: ledgers (import first)</button>
+                <button style={btnStyle} onClick={() => run(() => download(`/inventory/tally?from=${from}&to=${to}`, `tally-sales-${from}-to-${to}.xml`))}>Tally: sales vouchers</button>
+                <button style={btnStyle} onClick={() => run(async () => { const { data } = await api.get(`/inventory/einvoice?from=${from}&to=${to}`); setInfo(data) })}>Check e-invoice file</button>
+                {info && info.ready > 0 && <button style={btnStyle} onClick={() => run(() => download(`/inventory/einvoice?download=1&from=${from}&to=${to}`, `einvoice-${from}-to-${to}.json`))}>⬇ E-invoice JSON ({info.ready})</button>}
+            </div>
+            {msg && <div style={{ color: 'var(--red)', fontSize: 13, marginTop: 8 }}>{msg}</div>}
+            {info && (
+                <div style={{ fontSize: 12, marginTop: 10, lineHeight: 1.6 }}>
+                    {info.ready} business invoice(s) ready for upload.
+                    {info.incomplete.length > 0 && (
+                        <div style={{ color: 'var(--red)' }}>
+                            {info.incomplete.length} cannot be exported yet:
+                            {info.incomplete.slice(0, 8).map((x: any) => <div key={x.sessionId}>{x.invoiceNumber || `Session ${x.sessionId}`}: missing {x.missing.join(', ')}</div>)}
+                        </div>
+                    )}
+                </div>
+            )}
+            <div style={{ fontSize: 12, color: 'var(--mut)', marginTop: 8, lineHeight: 1.6 }}>
+                The e-invoice file is for upload to the government e-invoice portal (needed only above the turnover limit); SuperCart does not file it for you.
+                Tally files import through Tally's Import Data. Ledger names default to Sales, Output CGST, Output SGST, Output IGST and Cash. Ask your accountant to check the first import.
+            </div>
+        </div>
+    )
+}
+
+function Gst({ d, from, to }: { d: any; from: string; to: string }) {
     return (
         <>
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
@@ -129,17 +168,24 @@ function Gst({ d }: { d: any }) {
                 <Stat label="TAXABLE VALUE" value={money(d.totals.taxable)} />
                 <Stat label="CGST" value={money(d.totals.cgst)} />
                 <Stat label="SGST" value={money(d.totals.sgst)} />
+                <Stat label="IGST" value={money(d.totals.igst)} />
                 <Stat label="TOTAL SALES" value={money(d.totals.total)} />
             </div>
             <Card title="Output tax by GST rate and HSN">
                 {d.rows.length === 0 ? <div style={{ color: 'var(--mut)' }}>No sales in this period.</div> : (
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                        <thead><tr><th style={th}>GST rate</th><th style={th}>HSN</th><th style={{ ...th, ...num }}>Taxable value</th><th style={{ ...th, ...num }}>CGST</th><th style={{ ...th, ...num }}>SGST</th><th style={{ ...th, ...num }}>Total</th></tr></thead>
+                        <thead><tr><th style={th}>GST rate</th><th style={th}>HSN</th><th style={{ ...th, ...num }}>Taxable value</th><th style={{ ...th, ...num }}>CGST</th><th style={{ ...th, ...num }}>SGST</th><th style={{ ...th, ...num }}>IGST</th><th style={{ ...th, ...num }}>Total</th></tr></thead>
                         <tbody>{d.rows.map((r: any, i: number) => (
-                            <tr key={i}><td style={td}>{r.rate}%</td><td style={td}>{r.hsn || <span style={{ color: 'var(--red)' }}>missing</span>}</td><td style={{ ...td, ...num }}>{money(r.taxable)}</td><td style={{ ...td, ...num }}>{money(r.cgst)}</td><td style={{ ...td, ...num }}>{money(r.sgst)}</td><td style={{ ...td, ...num }}>{money(r.total)}</td></tr>
+                            <tr key={i}><td style={td}>{r.rate}%</td><td style={td}>{r.hsn || <span style={{ color: 'var(--red)' }}>missing</span>}</td><td style={{ ...td, ...num }}>{money(r.taxable)}</td><td style={{ ...td, ...num }}>{money(r.cgst)}</td><td style={{ ...td, ...num }}>{money(r.sgst)}</td><td style={{ ...td, ...num }}>{money(r.igst)}</td><td style={{ ...td, ...num }}>{money(r.total)}</td></tr>
                         ))}</tbody>
                     </table>
                 )}
+                {d.split && (
+                    <div style={{ fontSize: 13, marginTop: 14 }}>
+                        Business (B2B) invoices: <b>{d.split.b2b.invoices}</b> worth {money(d.split.b2b.total)} &nbsp;|&nbsp; Walk-in (B2C) invoices: <b>{d.split.b2c.invoices}</b> worth {money(d.split.b2c.total)}
+                    </div>
+                )}
+                <Exports from={from} to={to} />
                 <div style={{ fontSize: 12, color: 'var(--mut)', marginTop: 12, lineHeight: 1.6 }}>
                     Tax is calculated from the GST rate and HSN saved on each product at the time of sale (prices include GST). Use this as a working summary for your CA, not as a filed return.
                     Products with a missing HSN or a 0% rate that should be taxed need fixing in Products.

@@ -16,6 +16,7 @@ export default function Sidebar() {
         {
             label: 'INVENTORY', items: [
                 { path: '/products', icon: '⊟', name: 'Products' },
+                { path: '/families', icon: '👕', name: 'Variants' },
                 { path: '/stock', icon: '↑', name: 'Stock Management' },
                 { path: '/purchases', icon: '🧾', name: 'Purchases' },
                 { path: '/suppliers', icon: '🚚', name: 'Suppliers' },

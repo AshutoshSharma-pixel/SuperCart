@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { readSheet } from 'read-excel-file/browser'
 import api from '../api/client'
 import { Modal, btnStyle, primaryBtn, parseCsv, downloadCsv, errorText } from './ui'
 
@@ -39,11 +40,25 @@ export default function ImportProducts({ onClose, onDone }: { onClose: () => voi
         setError(''); setSummary(null); setRows([])
         if (!file) return
         setFileName(file.name)
-        if (!/\.(csv|txt)$/i.test(file.name)) {
-            setError('Please upload a CSV file. In Excel use File > Save As > CSV.')
+        let table: string[][]
+        if (/\.xlsx$/i.test(file.name)) {
+            try {
+                const sheet = await readSheet(file)
+                table = sheet.map(r => r.map(c => {
+                    if (c === null || c === undefined) return ''
+                    if (c instanceof Date) return c.toISOString().slice(0, 10)
+                    return String(c)
+                }))
+            } catch {
+                setError('Could not read that Excel file. Make sure it is a .xlsx file (not .xls) and try again.')
+                return
+            }
+        } else if (/\.(csv|txt)$/i.test(file.name)) {
+            table = parseCsv(await file.text())
+        } else {
+            setError('Please upload an Excel (.xlsx) or CSV file. Older .xls files: open them in Excel and Save As .xlsx.')
             return
         }
-        const table = parseCsv(await file.text())
         if (table.length < 2) { setError('The file has no data rows.'); return }
         const headers = table[0].map(h => ALIASES[h.trim().toLowerCase()] || null)
         if (!headers.includes('barcode') || !headers.includes('price')) {
@@ -71,7 +86,7 @@ export default function ImportProducts({ onClose, onDone }: { onClose: () => voi
     }
 
     return (
-        <Modal title="Import products from CSV" onClose={onClose}>
+        <Modal title="Import products from Excel or CSV" onClose={onClose}>
             <div style={{ fontSize: 13, color: 'var(--ink2)', lineHeight: 1.6, marginBottom: 16 }}>
                 New barcodes are added with their opening stock. Barcodes you already have get their name, price and details updated (stock is left as it is).
                 Only <b>barcode</b> and <b>price</b> are required to match; <b>name</b> is required for new products.
@@ -79,8 +94,8 @@ export default function ImportProducts({ onClose, onDone }: { onClose: () => voi
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
                 <button style={btnStyle} onClick={template}>⬇ Download template</button>
                 <label style={{ ...btnStyle, display: 'inline-block' }}>
-                    Choose CSV file
-                    <input type="file" accept=".csv,.txt,text/csv" style={{ display: 'none' }} onChange={e => onFile(e.target.files?.[0])} />
+                    Choose Excel or CSV file
+                    <input type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style={{ display: 'none' }} onChange={e => onFile(e.target.files?.[0])} />
                 </label>
                 {fileName && <span style={{ alignSelf: 'center', fontSize: 13, color: 'var(--mut)' }}>{fileName}</span>}
             </div>

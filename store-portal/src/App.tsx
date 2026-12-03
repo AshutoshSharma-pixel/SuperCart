@@ -12,6 +12,7 @@ import PaymentSettings from './pages/PaymentSettings.tsx'
 import Guards from './pages/Guards.tsx'
 import Suppliers from './pages/Suppliers.tsx'
 import Purchases from './pages/Purchases.tsx'
+import Families from './pages/Families.tsx'
 import Reports from './pages/Reports.tsx'
 import BusinessProfile from './pages/BusinessProfile.tsx'
 
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="transactions" element={<ActiveStoreRoute><Transactions /></ActiveStoreRoute>} />
           <Route path="products" element={<ActiveStoreRoute><Products /></ActiveStoreRoute>} />
           <Route path="stock" element={<ActiveStoreRoute><StockManagement /></ActiveStoreRoute>} />
+          <Route path="families" element={<ActiveStoreRoute><Families /></ActiveStoreRoute>} />
           <Route path="purchases" element={<ActiveStoreRoute><Purchases /></ActiveStoreRoute>} />
           <Route path="suppliers" element={<ActiveStoreRoute><Suppliers /></ActiveStoreRoute>} />
           <Route path="reports" element={<ActiveStoreRoute><Reports /></ActiveStoreRoute>} />
