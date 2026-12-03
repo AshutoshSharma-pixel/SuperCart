@@ -101,6 +101,7 @@ const Product = db.define('product', {
     gstRate: { type: Sequelize.FLOAT, allowNull: false, defaultValue: 0 },
     unit: { type: Sequelize.STRING(10), allowNull: false, defaultValue: 'pcs' },
     color: { type: Sequelize.STRING, allowNull: true },
+    familyId: { type: Sequelize.INTEGER, allowNull: true },
     variantGroup: { type: Sequelize.STRING, allowNull: true },
     batchNumber: { type: Sequelize.STRING, allowNull: true },
     expiryDate: { type: Sequelize.DATEONLY, allowNull: true },
@@ -360,10 +361,41 @@ const PurchaseOrderItem = db.define('purchase_order_item', {
     purchaseOrderId: { type: Sequelize.INTEGER, allowNull: false },
     productId: { type: Sequelize.INTEGER, allowNull: false },
     quantity: { type: Sequelize.INTEGER, allowNull: false },
-    costPrice: { type: Sequelize.FLOAT, allowNull: false, defaultValue: 0 }
+    costPrice: { type: Sequelize.FLOAT, allowNull: false, defaultValue: 0 },
+    batchNumber: { type: Sequelize.STRING, allowNull: true },
+    expiryDate: { type: Sequelize.DATEONLY, allowNull: true }
 });
 PurchaseOrder.hasMany(PurchaseOrderItem, { foreignKey: 'purchaseOrderId', as: 'items' });
 PurchaseOrderItem.belongsTo(PurchaseOrder, { foreignKey: 'purchaseOrderId' });
 PurchaseOrderItem.belongsTo(Product, { foreignKey: 'productId' });
 
-module.exports = { User, Store, Product, Session, CartItem, StockLog, Guard, SubscriptionPayment, Supplier, PurchaseOrder, PurchaseOrderItem };
+// One row per received lot. Sales draw from the earliest expiry first (FEFO).
+// Stock not covered by any batch (product.stock minus the batch total) is treated as unbatched.
+const ProductBatch = db.define('product_batch', {
+    productId: { type: Sequelize.INTEGER, allowNull: false },
+    storeId: { type: Sequelize.INTEGER, allowNull: false },
+    batchNumber: { type: Sequelize.STRING, allowNull: true },
+    expiryDate: { type: Sequelize.DATEONLY, allowNull: true },
+    quantity: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
+    costPrice: { type: Sequelize.FLOAT, allowNull: true },
+    receivedAt: { type: Sequelize.DATE, allowNull: false, defaultValue: Sequelize.NOW }
+});
+Product.hasMany(ProductBatch, { foreignKey: 'productId', as: 'batches' });
+ProductBatch.belongsTo(Product, { foreignKey: 'productId' });
+
+// A product family groups real variants (size x colour); each variant is a normal Product row
+// with its own barcode, price and stock, so scanning and billing stay unchanged.
+const ProductFamily = db.define('product_family', {
+    storeId: { type: Sequelize.INTEGER, allowNull: false },
+    name: { type: Sequelize.STRING, allowNull: false },
+    brand: { type: Sequelize.STRING, allowNull: true },
+    category: { type: Sequelize.STRING, allowNull: true },
+    hsnCode: { type: Sequelize.STRING(8), allowNull: true },
+    gstRate: { type: Sequelize.FLOAT, allowNull: false, defaultValue: 0 },
+    unit: { type: Sequelize.STRING, allowNull: false, defaultValue: 'pcs' },
+    description: { type: Sequelize.TEXT, allowNull: true }
+});
+Product.belongsTo(ProductFamily, { foreignKey: 'familyId', as: 'family' });
+ProductFamily.hasMany(Product, { foreignKey: 'familyId', as: 'variants' });
+
+module.exports = { ProductFamily, ProductBatch, User, Store, Product, Session, CartItem, StockLog, Guard, SubscriptionPayment, Supplier, PurchaseOrder, PurchaseOrderItem };

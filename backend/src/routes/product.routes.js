@@ -26,6 +26,7 @@ router.patch('/:id/toggle-discount', storeAuth, checkSubscription, ctrl.toggleDi
 router.post('/scan', storeAuth, checkSubscription, validateScanProduct, ctrl.scanProduct);
 router.post('/:id/receive', storeAuth, checkSubscription, validateReceiveStock, ctrl.receiveStock);
 router.patch('/:id/adjust-stock', storeAuth, checkSubscription, validateAdjustStock, ctrl.adjustStock);
+router.get('/:id/batches', storeAuth, checkSubscription, ctrl.listBatches);
 router.get('/:id/stock-history', storeAuth, checkSubscription, ctrl.getStockHistory);
 
 module.exports = router;

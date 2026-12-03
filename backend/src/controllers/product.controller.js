@@ -280,14 +280,20 @@ exports.receiveStock = async (req, res, next) => {
     try {
         const storeId = req.storeId;
         const { id } = req.params;
-        const { quantity, note } = req.body;
+        const { quantity, note, batchNumber, expiryDate, costPrice } = req.body;
 
         if (!quantity || quantity < 1) {
             return res.status(400).json({ error: 'Quantity must be at least 1' });
         }
 
         const { addStock, isLowStock } = require('../utils/stock');
-        const product = await addStock(parseInt(id), storeId, quantity, note);
+        let batch = null;
+        if (batchNumber || expiryDate) {
+            const { cleanBatch } = require('../utils/stock');
+            try { cleanBatch(batchNumber, expiryDate); } catch (e) { return res.status(400).json({ error: e.message }); }
+            batch = { batchNumber, expiryDate, costPrice: Number(costPrice) };
+        }
+        const product = await addStock(parseInt(id), storeId, quantity, note, batch);
 
         res.json({
             message: `Added ${quantity} units to stock`,
@@ -419,4 +425,17 @@ exports.bulkImport = async (req, res, next) => {
     } catch (error) {
         next(error);
     }
+};
+
+exports.listBatches = async (req, res, next) => {
+    try {
+        const { ProductBatch } = require('../models');
+        const product = await Product.findOne({ where: { id: req.params.id, storeId: req.storeId } });
+        if (!product) return res.status(404).json({ error: 'Product not found' });
+        const batches = await ProductBatch.findAll({
+            where: { productId: product.id }, order: [['expiryDate', 'ASC NULLS LAST'], ['id', 'ASC']]
+        });
+        const batched = batches.reduce((n, b) => n + b.quantity, 0);
+        res.json({ batches, unbatched: Math.max(0, product.stock - batched) });
+    } catch (error) { next(error); }
 };

@@ -1,5 +1,6 @@
 const db = require('../config/database');
-const { PurchaseOrder, PurchaseOrderItem, Supplier, Product, StockLog } = require('../models');
+const { PurchaseOrder, PurchaseOrderItem, Supplier, Product, StockLog, ProductBatch } = require('../models');
+const { cleanBatch, syncProductBatchFields } = require('../utils/stock');
 
 async function nextPoNumber(storeId, t) {
     const count = await PurchaseOrder.count({ where: { storeId }, transaction: t });
@@ -27,7 +28,9 @@ async function validateItems(items, storeId) {
         if (!Number.isFinite(costPrice) || costPrice < 0) return { error: 'Cost price must be 0 or more' };
         const product = await Product.findOne({ where: { id: it.productId, storeId } });
         if (!product) return { error: 'One of the products does not belong to your store' };
-        clean.push({ productId: product.id, quantity, costPrice });
+        let b;
+        try { b = cleanBatch(it.batchNumber, it.expiryDate); } catch (e) { return { error: e.message }; }
+        clean.push({ productId: product.id, quantity, costPrice, batchNumber: b.batchNumber, expiryDate: b.expiryDate });
     }
     return { items: clean };
 }
@@ -144,6 +147,14 @@ exports.receive = async (req, res, next) => {
                 product.isOutOfStock = false;
                 if (item.costPrice > 0) product.costPrice = item.costPrice;
                 await product.save({ transaction: t });
+                if (item.batchNumber || item.expiryDate) {
+                    await ProductBatch.create({
+                        productId: product.id, storeId, quantity: item.quantity,
+                        batchNumber: item.batchNumber, expiryDate: item.expiryDate,
+                        costPrice: item.costPrice > 0 ? item.costPrice : null
+                    }, { transaction: t });
+                    await syncProductBatchFields(product.id, t);
+                }
                 await StockLog.create({
                     productId: product.id, storeId, type: 'RECEIVED',
                     quantity: item.quantity, stockBefore: before, stockAfter: after,

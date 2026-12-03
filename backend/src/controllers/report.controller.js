@@ -141,9 +141,16 @@ exports.expiry = async (req, res, next) => {
     try {
         const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 365);
         const cutoff = addDays(istToday(), days);
+        // Batches first (one row per lot); products with a single expiry and no batches still appear
         const rows = await db.query(
-            `SELECT "id","name","barcode","category","batchNumber","expiryDate","stock","unit"
-             FROM products WHERE "storeId" = :storeId AND "expiryDate" IS NOT NULL AND "expiryDate" <= :cutoff AND "stock" > 0
+            `SELECT p."id" AS "id", p."name", p."barcode", p."category", b."batchNumber", b."expiryDate", b."quantity" AS "stock", p."unit"
+               FROM product_batches b JOIN products p ON p."id" = b."productId"
+              WHERE b."storeId" = :storeId AND b."expiryDate" IS NOT NULL AND b."expiryDate" <= :cutoff AND b."quantity" > 0
+             UNION ALL
+             SELECT p."id", p."name", p."barcode", p."category", p."batchNumber", p."expiryDate", p."stock", p."unit"
+               FROM products p
+              WHERE p."storeId" = :storeId AND p."expiryDate" IS NOT NULL AND p."expiryDate" <= :cutoff AND p."stock" > 0
+                AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b."productId" = p."id")
              ORDER BY "expiryDate" ASC LIMIT 500`,
             { replacements: { storeId: req.storeId, cutoff }, type: QueryTypes.SELECT });
         const today = istToday();

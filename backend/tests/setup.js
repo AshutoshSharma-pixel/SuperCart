@@ -29,7 +29,9 @@ beforeAll(async () => {
         "subscription_payments",
         "suppliers",
         "purchase_orders",
-        "purchase_order_items"
+            "purchase_order_items",
+            "product_batches",
+            "product_families"
       RESTART IDENTITY CASCADE;
     `);
   } catch (err) {
