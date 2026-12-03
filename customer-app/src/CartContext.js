@@ -1,5 +1,5 @@
-import React, { createContext, useState, useContext } from 'react';
-import api, { startSession, addToCart, createOrder, verifyPayment, API_URL } from './api';
+import React, { createContext, useState, useContext, useEffect } from 'react';
+import api, { startSession, addToCart, createOrder, verifyPayment, getCurrentSession, getAuthHeader, API_URL } from './api';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useAuth } from './AuthContext';
@@ -35,26 +35,51 @@ export const CartProvider = ({ children }) => {
         });
     };
 
+    const normalizeItems = (rawItems = []) => rawItems.map(item => ({
+        id: item.productId || item.id,
+        name: item.name,
+        price: item.originalPrice || item.price,
+        cart_item: {
+            quantity: item.quantity || item.cart_item?.quantity,
+            finalPriceSnapshot: item.finalPrice || item.cart_item?.finalPriceSnapshot,
+            priceSnapshot: item.originalPrice || item.cart_item?.priceSnapshot,
+            discountApplied: item.discountApplied || item.cart_item?.discountApplied || false,
+            savings: item.totalSavings || item.cart_item?.savings || 0,
+            productId: item.productId || item.id
+        }
+    }));
+
+    // Recover an unfinished session (app restart or crash) from the server.
+    useEffect(() => {
+        if (!user) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await getCurrentSession();
+                if (cancelled || !res.data?.session) return;
+                const { session: s, items, totalAmount, exitToken: tok } = res.data;
+                setSession(s);
+                setCart(normalizeItems(items));
+                setTotal(totalAmount);
+                if (s.status === 'PAID' && tok) {
+                    setExitToken(tok);
+                } else {
+                    setIsShopping(true);
+                }
+            } catch (e) {
+                // offline or no session: stay on the scanner
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [user?.uid]);
+
     const refreshCart = async (sessionId) => {
         try {
             setLoading(true);
             const res = await withTimeout(api.get(`/cart/${sessionId}`));
             if (res.data) {
                 setSession({ ...session, ...res.data });
-                const rawItems = res.data.products || res.data.items || [];
-                const normalizedItems = rawItems.map(item => ({
-                    id: item.productId || item.id,
-                    name: item.name,
-                    price: item.originalPrice || item.price,
-                    cart_item: {
-                        quantity: item.quantity || item.cart_item?.quantity,
-                        finalPriceSnapshot: item.finalPrice || item.cart_item?.finalPriceSnapshot,
-                        priceSnapshot: item.originalPrice || item.cart_item?.priceSnapshot,
-                        discountApplied: item.discountApplied || item.cart_item?.discountApplied || false,
-                        savings: item.totalSavings || item.cart_item?.savings || 0,
-                        productId: item.productId || item.id
-                    }
-                }));
+                const normalizedItems = normalizeItems(res.data.products || res.data.items || []);
                 setCart(normalizedItems);
                 setTotal(res.data.totalAmount);
             }
@@ -70,7 +95,7 @@ export const CartProvider = ({ children }) => {
     const initSession = async (shopId) => {
         try {
             setLoading(true);
-            const res = await withTimeout(startSession({ userId: user?.uid, shopId }));
+            const res = await withTimeout(startSession({ shopId }));
             // Backend returns session object including products if resuming?
             // For MVP, simplistic handling:
             setSession(res.data);
@@ -127,8 +152,8 @@ export const CartProvider = ({ children }) => {
                     description: 'Checkout',
                     order_id: res.data.orderId,
                     prefill: {
-                        contact: '9999999999',
-                        email: 'user@supercart.com'
+                        ...(user?.email ? { email: user.email } : {}),
+                        ...(user?.phoneNumber ? { contact: user.phoneNumber } : {})
                     },
                     theme: { color: '#10B981' }
                 };
@@ -152,20 +177,38 @@ export const CartProvider = ({ children }) => {
                 razorpay_signature: paymentData.razorpay_signature
             };
 
-            const res = await withTimeout(verifyPayment(data));
+            // verify is idempotent server-side, so retry on network trouble instead of failing a paid order
+            let res = null;
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3 && !res; attempt++) {
+                try {
+                    res = await withTimeout(verifyPayment(data), 15000);
+                } catch (err) {
+                    lastErr = err;
+                    if (err.response && err.response.status < 500) break;
+                    await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+                }
+            }
+            if (!res) throw lastErr || new Error('verify failed');
 
             if (res.data.success) {
                 setExitToken(res.data.exitToken);
                 setSession({ ...session, status: 'PAID' });
+                setIsPaymentActive(false);
                 return true;
             }
+            return false;
         } catch (e) {
-
-            alert('Payment Verification Failed!');
+            alert('We could not confirm your payment yet. If money was deducted, reopen the app: your exit pass will be restored automatically.');
             return false;
         } finally {
             setLoading(false);
         }
+    };
+
+    const cancelPayment = () => {
+        setIsPaymentActive(false);
+        setIsReviewing(true);
     };
 
     const startShopping = () => {
@@ -198,9 +241,8 @@ export const CartProvider = ({ children }) => {
     const downloadBill = async () => {
         if (!session) return;
         try {
-            const url = exitToken
-                ? `${API_URL}/bill/${session.id}?t=${encodeURIComponent(exitToken)}`
-                : `${API_URL}/bill/${session.id}`;
+            const url = `${API_URL}/bill/${session.id}`;
+            const headers = await getAuthHeader();
             
             const isAvailable = await Sharing.isAvailableAsync();
             if (!isAvailable) {
@@ -213,7 +255,7 @@ export const CartProvider = ({ children }) => {
             const cacheDir = FileSystem.cacheDirectory;
             const fileUri = cacheDir + `bill_${session.id}.pdf`;
 
-            const downloadRes = await FileSystem.downloadAsync(url, fileUri);
+            const downloadRes = await FileSystem.downloadAsync(url, fileUri, { headers });
             
 
 
@@ -234,7 +276,7 @@ export const CartProvider = ({ children }) => {
     return (
         <CartContext.Provider value={{
             session, cart, total, exitToken, loading, isShopping, isReviewing, isPaymentActive,
-            initSession, addItem, initiateCheckout, verifyCheckout, startShopping, proceedToReview, proceedToPayment, resetSession, downloadBill, refreshCart, goBackToShopping
+            initSession, addItem, initiateCheckout, verifyCheckout, startShopping, proceedToReview, proceedToPayment, resetSession, cancelPayment, downloadBill, refreshCart, goBackToShopping
         }}>
             {children}
         </CartContext.Provider>

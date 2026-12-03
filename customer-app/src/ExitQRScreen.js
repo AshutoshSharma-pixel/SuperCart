@@ -1,20 +1,40 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Dimensions, TouchableOpacity, StatusBar, Platform } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCart } from './CartContext';
+import { getSessionStatus } from './api';
 
 const { width } = Dimensions.get('window');
 
 export default function ExitQRScreen({ token }) {
-    const { downloadBill, cart, total } = useCart();
+    const { downloadBill, cart, total, session, resetSession } = useCart();
+    const [passStatus, setPassStatus] = useState('PAID');
+
+    // Poll so the pass flips to approved once the guard scans it
+    useEffect(() => {
+        if (!session?.id) return;
+        let stop = false;
+        const tick = async () => {
+            try {
+                const res = await getSessionStatus(session.id);
+                if (!stop && res.data?.status) setPassStatus(res.data.status);
+            } catch (e) {}
+        };
+        tick();
+        const t = setInterval(tick, 4000);
+        return () => { stop = true; clearInterval(t); };
+    }, [session?.id]);
+
+    const done = passStatus === 'USED';
+    const flagged = passStatus === 'FLAGGED';
 
     return (
         <SafeAreaView style={styles.container}>
             <StatusBar barStyle="light-content" />
             <View style={styles.header}>
-                <Text style={styles.title}>THANKS FOR{'\n'}SHOPPING</Text>
-                <Text style={styles.subtitle}>SHOW THIS PASS TO EXIT THE STORE</Text>
+                <Text style={styles.title}>{done ? 'EXIT\nAPPROVED' : flagged ? 'PLEASE SEE\nSTORE STAFF' : 'THANKS FOR\nSHOPPING'}</Text>
+                <Text style={styles.subtitle}>{done ? 'THANK YOU, HAVE A GREAT DAY' : flagged ? 'THIS PASS NEEDS A MANUAL CHECK' : 'SHOW THIS PASS TO EXIT THE STORE'}</Text>
             </View>
 
             <View style={styles.passCard}>
@@ -65,6 +85,11 @@ export default function ExitQRScreen({ token }) {
                     <Text style={styles.downloadButtonText}>DOWNLOAD INVOICE</Text>
                 </TouchableOpacity>
 
+                {(done || flagged) && (
+                    <TouchableOpacity style={styles.downloadButton} onPress={resetSession}>
+                        <Text style={styles.downloadButtonText}>DONE / NEW SESSION</Text>
+                    </TouchableOpacity>
+                )}
                 <Text style={styles.warningText}>VALID FOR SINGLE USE ONLY</Text>
             </View>
         </SafeAreaView>

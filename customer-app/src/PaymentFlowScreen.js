@@ -5,7 +5,7 @@ import PaymentScreen from './PaymentScreen';
 import { useCart } from './CartContext';
 
 export default function PaymentFlowScreen() {
-    const { session, initiateCheckout, verifyCheckout } = useCart();
+    const { session, initiateCheckout, verifyCheckout, cancelPayment } = useCart();
     const [paymentOptions, setPaymentOptions] = useState(null);
     const [paymentVisible, setPaymentVisible] = useState(false);
 
@@ -19,6 +19,8 @@ export default function PaymentFlowScreen() {
         if (options) {
             setPaymentOptions(options);
             setPaymentVisible(true);
+        } else {
+            cancelPayment();
         }
     };
 
@@ -29,7 +31,7 @@ export default function PaymentFlowScreen() {
 
     const handlePaymentCancel = () => {
         setPaymentVisible(false);
-        alert('Payment Cancelled');
+        cancelPayment();
     };
 
     return (
