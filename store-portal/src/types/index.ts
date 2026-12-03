@@ -37,7 +37,7 @@ export interface Transaction {
     id: number
     sessionId: string
     amount: number
-    status: 'paid' | 'pending' | 'flagged'
+    status: 'paid' | 'used' | 'pending' | 'flagged'
     itemCount: number
     createdAt: string
 }

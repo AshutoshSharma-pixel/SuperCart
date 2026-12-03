@@ -39,7 +39,7 @@ export default function Products() {
                 barcode: barcodeValue,
                 name: productName,
                 price,
-                quantity: parseInt(initialStock),
+                stock: parseInt(initialStock),
                 lowStockThreshold: parseInt(threshold),
                 size: size || null
             })

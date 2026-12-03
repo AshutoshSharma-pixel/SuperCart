@@ -65,10 +65,14 @@ export default function Dashboard() {
                     txs = txRes.value.data || []
                 }
 
-                const lowStock = products.filter(p => p.quantity <= p.lowStockThreshold)
+                const lowStock = products.filter(p => p.stock <= p.lowStockThreshold)
 
-                // Mock revenue for today based on transactions (fallback to 0 if no endpoint)
-                const revenue = txs.filter(t => t.status === 'paid').reduce((acc, t) => acc + (t.amount || 0), 0)
+                // Today's revenue: paid sessions (paid = waiting at the exit, used = already scanned out)
+                const startOfToday = new Date()
+                startOfToday.setHours(0, 0, 0, 0)
+                const revenue = txs
+                    .filter(t => (t.status === 'paid' || t.status === 'used') && new Date(t.createdAt) >= startOfToday)
+                    .reduce((acc, t) => acc + (t.amount || 0), 0)
 
                 setStats({
                     revenue,
@@ -161,9 +165,9 @@ export default function Dashboard() {
                                         <td style={{ padding: '14px 0', borderBottom: '1px solid var(--bdr2)' }}>
                                             <span style={{
                                                 padding: '4px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600, fontFamily: 'JetBrains Mono',
-                                                background: t.status === 'paid' ? 'var(--grn-bg)' : t.status === 'flagged' ? 'var(--red-bg)' : 'var(--amb-bg)',
-                                                color: t.status === 'paid' ? 'var(--grn)' : t.status === 'flagged' ? 'var(--red)' : 'var(--amb)',
-                                                border: `1px solid ${t.status === 'paid' ? 'var(--grn-bdr)' : t.status === 'flagged' ? 'var(--red-bdr)' : 'var(--amb-bdr)'}`
+                                                background: (t.status === 'paid' || t.status === 'used') ? 'var(--grn-bg)' : t.status === 'flagged' ? 'var(--red-bg)' : 'var(--amb-bg)',
+                                                color: (t.status === 'paid' || t.status === 'used') ? 'var(--grn)' : t.status === 'flagged' ? 'var(--red)' : 'var(--amb)',
+                                                border: `1px solid ${(t.status === 'paid' || t.status === 'used') ? 'var(--grn-bdr)' : t.status === 'flagged' ? 'var(--red-bdr)' : 'var(--amb-bdr)'}`
                                             }}>
                                                 {t.status.toUpperCase()}
                                             </span>
@@ -210,10 +214,10 @@ export default function Dashboard() {
                                         <td style={{ padding: '14px 0', borderBottom: '1px solid var(--bdr2)' }}>
                                             <span style={{
                                                 padding: '4px 8px', borderRadius: 4, fontSize: 12, fontWeight: 600, fontFamily: 'JetBrains Mono',
-                                                background: p.quantity === 0 ? 'var(--red-bg)' : 'var(--amb-bg)',
-                                                color: p.quantity === 0 ? 'var(--red)' : 'var(--amb)',
+                                                background: p.stock === 0 ? 'var(--red-bg)' : 'var(--amb-bg)',
+                                                color: p.stock === 0 ? 'var(--red)' : 'var(--amb)',
                                             }}>
-                                                {p.quantity} LEFT
+                                                {p.stock} LEFT
                                             </span>
                                         </td>
                                         <td style={{ padding: '14px 0', borderBottom: '1px solid var(--bdr2)', textAlign: 'right', fontSize: 13, fontWeight: 600, color: 'var(--mut)' }}>

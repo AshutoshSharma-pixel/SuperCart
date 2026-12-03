@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import api from '../api/client'
 import Badge from '../components/Badge'
@@ -32,15 +33,51 @@ const PLANS = [
     }
 ]
 
+interface SubStatus {
+    planTier: string | null
+    planExpiresAt: string | null
+    gracePeriodEndsAt: string | null
+    isLocked: boolean
+    daysRemaining: number
+    status: 'NO_PLAN' | 'ACTIVE' | 'GRACE_PERIOD' | 'LOCKED'
+}
+
 export default function Subscription() {
     const { store } = useAuth()
-    const currentPlan = (store as any)?.planTier; // 'Starter', 'Growth', etc.
-    const currentPlanId = currentPlan?.toLowerCase(); // 'starter', 'growth', etc.
+    const [sub, setSub] = useState<SubStatus | null>(null)
 
-    const expiryDate = (store as any)?.planExpiresAt ? new Date((store as any).planExpiresAt) : null;
-    const isPlanActive = !(store as any)?.isLocked && expiryDate && expiryDate > new Date();
+    // Always show the live plan state from the server, not the copy saved at login.
+    const loadStatus = async () => {
+        try {
+            const { data } = await api.get<SubStatus>('/subscription/status')
+            setSub(data)
+            const raw = localStorage.getItem('store_info')
+            if (raw) {
+                const info = JSON.parse(raw)
+                localStorage.setItem('store_info', JSON.stringify({
+                    ...info,
+                    planTier: data.planTier,
+                    planExpiresAt: data.planExpiresAt,
+                    gracePeriodEndsAt: data.gracePeriodEndsAt,
+                    isLocked: data.isLocked
+                }))
+            }
+        } catch (err) {
+            console.error('Failed to load subscription status', err)
+        }
+    }
+    useEffect(() => { loadStatus() }, [])
 
-    const daysLeft = expiryDate ? Math.max(0, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000)) : 0
+    const currentPlan = sub?.planTier ?? (store as any)?.planTier // 'Starter', 'Growth', etc.
+    const currentPlanId = currentPlan?.toLowerCase()
+
+    const expiresRaw = sub ? sub.planExpiresAt : (store as any)?.planExpiresAt
+    const expiryDate = expiresRaw ? new Date(expiresRaw) : null
+    const isPlanActive = sub
+        ? sub.status === 'ACTIVE' || sub.status === 'GRACE_PERIOD'
+        : !(store as any)?.isLocked && !!expiryDate && expiryDate > new Date()
+
+    const daysLeft = sub ? sub.daysRemaining : (expiryDate ? Math.max(0, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000)) : 0)
 
     const handleUpgrade = async (planId: string) => {
         try {
@@ -54,14 +91,19 @@ export default function Subscription() {
                 description: `Upgrading to ${planId.toUpperCase()} Plan`,
                 order_id: data.orderId,
                 handler: async (response: any) => {
-                    await api.post('/subscription/verify', {
-                        razorpay_order_id: response.razorpay_order_id,
-                        razorpay_payment_id: response.razorpay_payment_id,
-                        razorpay_signature: response.razorpay_signature,
-                        planTier: planId.toUpperCase()
-                    })
-                    alert('Subscription updated successfully! Please refresh.')
-                    window.location.reload()
+                    try {
+                        // The server decides the plan from the order it created; only the payment proof is sent.
+                        await api.post('/subscription/verify', {
+                            razorpay_order_id: response.razorpay_order_id,
+                            razorpay_payment_id: response.razorpay_payment_id,
+                            razorpay_signature: response.razorpay_signature
+                        })
+                        await loadStatus()
+                        alert('Subscription updated successfully!')
+                        window.location.href = '/dashboard'
+                    } catch (err: any) {
+                        alert(err.response?.data?.error || 'Payment received but confirmation failed. Contact support with your payment id: ' + response.razorpay_payment_id)
+                    }
                 }
             }
 

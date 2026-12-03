@@ -60,7 +60,7 @@ export default function Transactions() {
                                 <td style={{ padding: '16px 32px', borderBottom: '1px solid var(--bdr2)', fontSize: 14 }}>{t.itemCount || 0} items</td>
                                 <td style={{ padding: '16px 32px', borderBottom: '1px solid var(--bdr2)', textAlign: 'right', fontWeight: 600, fontSize: 15 }}>₹{t.amount?.toLocaleString()}</td>
                                 <td style={{ padding: '16px 32px', borderBottom: '1px solid var(--bdr2)', textAlign: 'center' }}>
-                                    <Badge type={t.status === 'paid' ? 'success' : t.status === 'flagged' ? 'error' : 'warning'}>
+                                    <Badge type={(t.status === 'paid' || t.status === 'used') ? 'success' : t.status === 'flagged' ? 'error' : 'warning'}>
                                         {t.status.toUpperCase()}
                                     </Badge>
                                 </td>

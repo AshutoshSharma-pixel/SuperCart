@@ -16,6 +16,12 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />
 }
 
+// A store whose plan is locked can only reach the Subscription page to renew.
+function ActiveStoreRoute({ children }: { children: React.ReactNode }) {
+  const { store } = useAuth()
+  return store?.isLocked ? <Navigate to="/subscription" replace /> : <>{children}</>
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -23,14 +29,14 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
           <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<Dashboard />} />
-          <Route path="transactions" element={<Transactions />} />
-          <Route path="products" element={<Products />} />
-          <Route path="stock" element={<StockManagement />} />
-          <Route path="discounts" element={<Discounts />} />
+          <Route path="dashboard" element={<ActiveStoreRoute><Dashboard /></ActiveStoreRoute>} />
+          <Route path="transactions" element={<ActiveStoreRoute><Transactions /></ActiveStoreRoute>} />
+          <Route path="products" element={<ActiveStoreRoute><Products /></ActiveStoreRoute>} />
+          <Route path="stock" element={<ActiveStoreRoute><StockManagement /></ActiveStoreRoute>} />
+          <Route path="discounts" element={<ActiveStoreRoute><Discounts /></ActiveStoreRoute>} />
           <Route path="subscription" element={<Subscription />} />
-          <Route path="payment-settings" element={<PaymentSettings />} />
-          <Route path="guards" element={<Guards />} />
+          <Route path="payment-settings" element={<ActiveStoreRoute><PaymentSettings /></ActiveStoreRoute>} />
+          <Route path="guards" element={<ActiveStoreRoute><Guards /></ActiveStoreRoute>} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
