@@ -48,7 +48,7 @@ app.use(helmet({
 app.use(morgan('dev'));
 app.use(express.json());
 
-const { authLimiter, paymentLimiter, generalLimiter } = require('./middleware/rateLimiter');
+const { authLimiter, paymentLimiter, subscriptionLimiter, generalLimiter } = require('./middleware/rateLimiter');
 app.use(generalLimiter);
 
 // Debug Middleware
@@ -69,12 +69,16 @@ app.use('/api/auth', authLimiter, require('./routes/auth.routes'));
 app.use('/api/stores', require('./routes/store.routes'));
 app.use('/api/products', require('./routes/product.routes'));
 app.use('/api/cart', require('./routes/cart.routes'));
-app.use('/api/payment', paymentLimiter, require('./routes/payment.routes'));
+app.use('/api/payment/create-order', paymentLimiter);
+app.use('/api/payment/verify', paymentLimiter);
+app.use('/api/payment', require('./routes/payment.routes'));
 app.use('/api/bill', require('./routes/bill.routes'));
 
+app.use('/api/admin/login', authLimiter);
 app.use('/api/admin', require('./routes/admin.routes'));
-app.use('/api/subscription', paymentLimiter, require('./routes/subscription.routes'));
+app.use('/api/subscription', subscriptionLimiter, require('./routes/subscription.routes'));
 app.use('/api/payment-settings', require('./routes/paymentSettings.routes'));
+app.use('/api/guards/login', authLimiter);
 app.use('/api/guards', require('./routes/guard.routes'));
 
 app.use(require('./middleware/errorHandler'));
