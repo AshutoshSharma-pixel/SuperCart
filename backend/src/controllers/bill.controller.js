@@ -35,6 +35,17 @@ exports.generateBill = async (req, res, next) => {
             return res.status(400).json({ error: 'Invalid session or payment not completed' });
         }
 
+        // Access: the owning customer (Firebase token) or someone holding this session's exit token.
+        const queryToken = req.query.t;
+        let tokenOk = false;
+        if (typeof queryToken === 'string' && session.exitToken && queryToken.length === session.exitToken.length) {
+            tokenOk = crypto.timingSafeEqual(Buffer.from(queryToken), Buffer.from(session.exitToken));
+        }
+        const isOwner = req.user && session.userId === req.user.id;
+        if (!tokenOk && !isOwner) {
+            return res.status(403).json({ error: 'Not allowed to view this bill' });
+        }
+
         const storeName = session.store?.name || 'SuperMart';
         const storeAddress = session.store?.shopAddress || session.store?.location || null;
         const invoiceNo = 'SC-' + String(session.id).padStart(6, '0');

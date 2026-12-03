@@ -1,5 +1,7 @@
 const { Session, Product, CartItem, Store, User } = require('../models');
 const { calculateDiscountedPrice } = require('../utils/discount');
+const { loadOwnedSession } = require('../utils/sessionAccess');
+const { signExitToken, isExitTokenValid } = require('../utils/exitToken');
 
 function formatStore(store) {
     if (!store) return undefined;
@@ -19,16 +21,8 @@ exports.addToCart = async (req, res, next) => {
         const { sessionId, barcode, quantity } = req.body;
         const qty = quantity || 1; // Use qty for consistency with original, or just use quantity
 
-        // Find Session
-        const session = await Session.findByPk(sessionId);
-        if (!session) {
-            console.log('Session not found:', sessionId);
-            return res.status(404).json({ error: 'Session not found' });
-        }
-
-        if (session.status !== 'ACTIVE') {
-            return res.status(400).json({ error: 'Invalid or inactive session' });
-        }
+        const session = await loadOwnedSession(req, res, sessionId, { requireActive: true });
+        if (!session) return;
 
         console.log('Session found:', session.id, 'StoreId:', session.storeId);
 
@@ -108,26 +102,14 @@ exports.addToCart = async (req, res, next) => {
 // Create New Session (Entry)
 exports.startSession = async (req, res, next) => {
     try {
-        console.log('Start Session Request Body:', req.body);
-        let { userId, shopId } = req.body;
+        const { shopId } = req.body;
 
-        if (!userId || !shopId) {
-            return res.status(400).json({ error: 'Missing userId or shopId' });
+        if (!shopId) {
+            return res.status(400).json({ error: 'Missing shopId' });
         }
 
-        // User lookup/creation by Firebase UID
-        let user = await User.findOne({ where: { firebaseUid: userId } });
-        if (!user) {
-            console.log(`No user found with firebaseUid: ${userId}. Creating new user...`);
-            user = await User.create({
-                firebaseUid: userId,
-                phone: null,
-                trustScore: 100
-            });
-        }
-        
-        // Use the internal integer database ID for the remainder of the session logic
-        userId = user.id;
+        // The user comes from the verified Firebase token (req.user), never from the body.
+        const userId = req.user.id;
 
         // Find store by shopId
         const store = await Store.findOne({ where: { shopId } });
@@ -180,36 +162,39 @@ async function calculateTotal(sessionId) {
     );
 }
 
+async function buildCartItems(sessionId) {
+    const items = await CartItem.findAll({
+        where: { sessionId },
+        include: [{ model: Product, attributes: ['id', 'name', 'barcode', 'price'] }]
+    });
+
+    return items.map(item => ({
+        cartItemId: item.id,
+        productId: item.productId,
+        name: item.product.name,
+        barcode: item.product.barcode,
+        quantity: item.quantity,
+        originalPrice: item.priceSnapshot,
+        finalPrice: item.finalPriceSnapshot,
+        discountApplied: item.discountApplied,
+        discountType: item.discountType,
+        discountValue: item.discountValue,
+        savingsPerUnit: item.savings,
+        totalSavings: Math.round(item.savings * item.quantity * 100) / 100,
+        lineTotal: Math.round(item.finalPriceSnapshot * item.quantity * 100) / 100
+    }));
+}
+
 exports.getCart = async (req, res, next) => {
     try {
         const { sessionId } = req.params;
 
-        const session = await Session.findByPk(sessionId, {
+        const session = await loadOwnedSession(req, res, sessionId, {
             include: [{ model: Store, attributes: ['id', 'name', 'location', 'shopId'] }]
         });
-        if (!session) return res.status(404).json({ error: 'Session not found' });
+        if (!session) return;
 
-        const items = await CartItem.findAll({
-            where: { sessionId },
-            include: [{ model: Product, attributes: ['id', 'name', 'barcode', 'price'] }]
-        });
-
-        const cartItems = items.map(item => ({
-            cartItemId: item.id,
-            productId: item.productId,
-            name: item.product.name,
-            barcode: item.product.barcode,
-            quantity: item.quantity,
-            originalPrice: item.priceSnapshot,
-            finalPrice: item.finalPriceSnapshot,
-            discountApplied: item.discountApplied,
-            discountType: item.discountType,
-            discountValue: item.discountValue,
-            savingsPerUnit: item.savings,
-            totalSavings: Math.round(item.savings * item.quantity * 100) / 100,
-            lineTotal: Math.round(item.finalPriceSnapshot * item.quantity * 100) / 100
-        }));
-
+        const cartItems = await buildCartItems(session.id);
         const totalSavings = cartItems.reduce((sum, i) => sum + i.totalSavings, 0);
 
         const storeData = formatStore(session.store);
@@ -227,14 +212,52 @@ exports.getCart = async (req, res, next) => {
     }
 };
 
+// The customer's session that is still in progress (ACTIVE cart or PAID, not yet scanned).
+// Lets the app recover after a restart. A PAID session gets a fresh exit pass if the old one expired.
+exports.getCurrentSession = async (req, res, next) => {
+    try {
+        const session = await Session.findOne({
+            where: { userId: req.user.id, status: ['ACTIVE', 'PAID'] },
+            order: [['updatedAt', 'DESC']],
+            include: [{ model: Store, attributes: ['id', 'name', 'location', 'shopId'] }]
+        });
+
+        if (!session) return res.json({ session: null });
+
+        let exitToken = null;
+        if (session.status === 'PAID') {
+            exitToken = session.exitToken;
+            if (!isExitTokenValid(exitToken)) {
+                exitToken = signExitToken(session);
+                await Session.update({ exitToken }, { where: { id: session.id, status: 'PAID' } });
+            }
+        }
+
+        const items = await buildCartItems(session.id);
+        const storeData = formatStore(session.store);
+        res.json({
+            session: {
+                id: session.id,
+                status: session.status,
+                totalAmount: session.totalAmount,
+                ...(storeData ? { store: storeData } : {})
+            },
+            items,
+            totalAmount: session.totalAmount,
+            exitToken
+        });
+    } catch (error) {
+        console.error('Get Current Session Error:', error);
+        next(error);
+    }
+};
+
 exports.removeFromCart = async (req, res, next) => {
     try {
         const { sessionId, productId } = req.body;
 
-        const session = await Session.findByPk(sessionId);
-        if (!session || session.status !== 'ACTIVE') {
-            return res.status(400).json({ error: 'Invalid or inactive session' });
-        }
+        const session = await loadOwnedSession(req, res, sessionId, { requireActive: true });
+        if (!session) return;
 
         const deleted = await CartItem.destroy({
             where: { sessionId, productId }
@@ -267,10 +290,8 @@ exports.updateQuantity = async (req, res, next) => {
             return res.status(400).json({ error: 'Quantity must be at least 1. Use remove endpoint to delete item.' });
         }
 
-        const session = await Session.findByPk(sessionId);
-        if (!session || session.status !== 'ACTIVE') {
-            return res.status(400).json({ error: 'Invalid or inactive session' });
-        }
+        const session = await loadOwnedSession(req, res, sessionId, { requireActive: true });
+        if (!session) return;
 
         const item = await CartItem.findOne({ where: { sessionId, productId } });
         if (!item) return res.status(404).json({ error: 'Item not found in cart' });

@@ -61,7 +61,6 @@ const validateStoreRegister = [
 
 // Cart validators
 const validateStartSession = [
-    body('userId').notEmpty().withMessage('userId is required'),
     body('shopId').trim().notEmpty().withMessage('shopId is required'),
     validate
 ];

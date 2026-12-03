@@ -4,6 +4,8 @@ const Razorpay = require('razorpay');
 const crypto = require('crypto');
 const { Sequelize } = require('sequelize');
 const { decryptSecret } = require('../utils/encryption');
+const { loadOwnedSession } = require('../utils/sessionAccess');
+const { signExitToken } = require('../utils/exitToken');
 
 // Note: Global razorpay instance removed to favor store-specific instances in controllers
 
@@ -36,13 +38,11 @@ function loadStoreSecret(store) {
 exports.createOrder = async (req, res, next) => {
     try {
         const { sessionId } = req.body;
-        const session = await Session.findByPk(sessionId, {
+        const session = await loadOwnedSession(req, res, sessionId, {
+            requireActive: true,
             include: [{ model: Store }]
         });
-
-        if (!session || session.status !== 'ACTIVE') {
-            return res.status(400).json({ error: 'Invalid or inactive session' });
-        }
+        if (!session) return;
 
         const store = session.store;
         if (!store || !store.razorpayKeyId || !store.razorpayKeySecret) {
@@ -113,10 +113,8 @@ exports.verifyPayment = async (req, res, next) => {
     try {
         const { sessionId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
 
-        const session = await Session.findByPk(sessionId, {
-            include: [{ model: Store }]
-        });
-        if (!session) return res.status(404).json({ error: 'Session not found' });
+        const session = await loadOwnedSession(req, res, sessionId, { include: [{ model: Store }] });
+        if (!session) return;
 
         // Idempotent: the same payment verified again returns the same result.
         if (session.status !== 'ACTIVE') {
@@ -204,17 +202,7 @@ exports.verifyPayment = async (req, res, next) => {
             }
         }
 
-        const token = jwt.sign(
-            {
-                sessionId: session.id,
-                storeId: session.storeId,
-                type: 'exit',
-                amount: session.totalAmount,
-                ts: Date.now()
-            },
-            process.env.JWT_SECRET,
-            { expiresIn: '10m' }
-        );
+        const token = signExitToken(session);
         await Session.update({ exitToken: token }, { where: { id: session.id } });
 
         return res.json({
