@@ -29,6 +29,8 @@ function readRange(query) {
 // Paid sessions only (PAID waiting at the gate, or USED after exit).
 const PAID_SQL = `s."status" IN ('PAID','USED') AND s."storeId" = :storeId AND COALESCE(s."paidAt", s."updatedAt") >= :start AND COALESCE(s."paidAt", s."updatedAt") < :end`;
 
+exports.readRange = readRange;
+
 exports.sales = async (req, res, next) => {
     try {
         const r = readRange(req.query);

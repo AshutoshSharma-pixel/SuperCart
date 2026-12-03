@@ -216,6 +216,9 @@ const Session = db.define('session', {
     buyerGstin: { type: Sequelize.STRING(15), allowNull: true },
     buyerName: { type: Sequelize.STRING, allowNull: true },
     placeOfSupply: { type: Sequelize.STRING(2), allowNull: true },
+    buyerAddress: { type: Sequelize.STRING, allowNull: true },
+    buyerCity: { type: Sequelize.STRING, allowNull: true },
+    buyerPincode: { type: Sequelize.STRING(6), allowNull: true },
     status: {
         type: Sequelize.ENUM('ACTIVE', 'PAID', 'USED', 'EXPIRED', 'FLAGGED'),
         defaultValue: 'ACTIVE'

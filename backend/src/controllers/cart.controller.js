@@ -328,7 +328,7 @@ exports.setBuyer = async (req, res, next) => {
         const session = await Session.findOne({ where: { userId: req.user.id, status: 'ACTIVE' }, order: [['updatedAt', 'DESC']] });
         if (!session) return res.status(404).json({ error: 'No active cart' });
         if (req.body.clear) {
-            await session.update({ buyerGstin: null, buyerName: null, placeOfSupply: null });
+            await session.update({ buyerGstin: null, buyerName: null, placeOfSupply: null, buyerAddress: null, buyerCity: null, buyerPincode: null });
             return res.json({ buyerGstin: null, buyerName: null, placeOfSupply: null });
         }
         const gstin = String(req.body.gstin || '').trim().toUpperCase();
@@ -336,7 +336,14 @@ exports.setBuyer = async (req, res, next) => {
         if (!isValidGstin(gstin)) return res.status(400).json({ error: 'That GSTIN is not valid. Check the 15 characters.' });
         if (!name) return res.status(400).json({ error: 'Business name is required' });
         const placeOfSupply = stateCodeOf(gstin);
-        await session.update({ buyerGstin: gstin, buyerName: name, placeOfSupply });
+        const pin = req.body.pincode ? String(req.body.pincode).trim() : null;
+        if (pin && !/^[1-9][0-9]{5}$/.test(pin)) return res.status(400).json({ error: 'Pincode must be 6 digits' });
+        await session.update({
+            buyerGstin: gstin, buyerName: name, placeOfSupply,
+            buyerAddress: req.body.address ? String(req.body.address).trim().slice(0, 200) : null,
+            buyerCity: req.body.city ? String(req.body.city).trim().slice(0, 100) : null,
+            buyerPincode: pin
+        });
         res.json({ buyerGstin: gstin, buyerName: name, placeOfSupply, state: STATE_CODES[placeOfSupply] });
     } catch (e) { next(e); }
 };

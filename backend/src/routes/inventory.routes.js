@@ -4,6 +4,7 @@ const { checkSubscription } = require('../middleware/subscription.middleware');
 const suppliers = require('../controllers/supplier.controller');
 const families = require('../controllers/family.controller');
 const purchases = require('../controllers/purchase.controller');
+const exportsCtrl = require('../controllers/export.controller');
 const reports = require('../controllers/report.controller');
 
 router.use(storeAuth, checkSubscription);
@@ -26,6 +27,8 @@ router.get('/purchases/:id', purchases.get);
 router.put('/purchases/:id', purchases.update);
 router.post('/purchases/:id/receive', purchases.receive);
 
+router.get('/einvoice', exportsCtrl.einvoice);
+router.get('/tally', exportsCtrl.tally);
 router.get('/reports/sales', reports.sales);
 router.get('/reports/gst', reports.gst);
 router.get('/reports/stock-valuation', reports.stockValuation);
