@@ -285,6 +285,18 @@ StockLog.belongsTo(Product);
 Store.hasMany(StockLog);
 StockLog.belongsTo(Store);
 
+// One row per platform subscription payment (store owner paying SuperCart).
+const SubscriptionPayment = db.define('subscription_payment', {
+    storeId: { type: Sequelize.INTEGER, allowNull: false },
+    planTier: { type: Sequelize.STRING, allowNull: false },
+    amountPaise: { type: Sequelize.INTEGER, allowNull: false },
+    razorpayOrderId: { type: Sequelize.STRING, allowNull: false, unique: true },
+    razorpayPaymentId: { type: Sequelize.STRING, allowNull: true, unique: true },
+    status: { type: Sequelize.STRING, allowNull: false, defaultValue: 'PENDING' },
+    paidAt: { type: Sequelize.DATE, allowNull: true }
+});
+SubscriptionPayment.belongsTo(Store, { foreignKey: 'storeId' });
+
 // Guard Model
 const Guard = db.define('guard', {
     name: { type: Sequelize.STRING, allowNull: false },
@@ -299,4 +311,4 @@ const Guard = db.define('guard', {
 Guard.belongsTo(Store, { foreignKey: 'storeId' });
 Store.hasMany(Guard, { foreignKey: 'storeId' });
 
-module.exports = { User, Store, Product, Session, CartItem, StockLog, Guard };
+module.exports = { User, Store, Product, Session, CartItem, StockLog, Guard, SubscriptionPayment };

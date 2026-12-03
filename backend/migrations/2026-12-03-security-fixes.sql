@@ -9,3 +9,17 @@ CREATE INDEX IF NOT EXISTS sessions_razorpay_order_id_idx ON sessions ("razorpay
 
 -- Backfill paidAt for existing paid sessions so invoices keep a sensible date.
 UPDATE sessions SET "paidAt" = "updatedAt" WHERE "paidAt" IS NULL AND status IN ('PAID', 'USED', 'FLAGGED');
+
+-- Subscription payments (replay protection + server-side plan binding)
+CREATE TABLE IF NOT EXISTS subscription_payments (
+    id SERIAL PRIMARY KEY,
+    "storeId" INTEGER NOT NULL REFERENCES stores(id) ON UPDATE CASCADE,
+    "planTier" VARCHAR(255) NOT NULL,
+    "amountPaise" INTEGER NOT NULL,
+    "razorpayOrderId" VARCHAR(255) NOT NULL UNIQUE,
+    "razorpayPaymentId" VARCHAR(255) UNIQUE,
+    status VARCHAR(255) NOT NULL DEFAULT 'PENDING',
+    "paidAt" TIMESTAMP WITH TIME ZONE,
+    "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);

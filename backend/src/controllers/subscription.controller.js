@@ -1,4 +1,4 @@
-const { Store } = require('../models');
+const { Store, SubscriptionPayment } = require('../models');
 const Razorpay = require('razorpay');
 const crypto = require('crypto');
 
@@ -7,11 +7,36 @@ const razorpay = new Razorpay({
     key_secret: process.env.RAZORPAY_KEY_SECRET
 });
 
-const PLAN_PRICES = {
-    STARTER: 99900,    // ₹999
-    GROWTH: 299900,    // ₹2,999
-    ENTERPRISE: 1499900 // ₹14,999
+// Single source of truth. The client sends the API key (STARTER...), the database
+// stores the ENUM label (Starter...), and the price is only ever read from here.
+const PLANS = {
+    STARTER: { tier: 'Starter', price: 99900 },        // ₹999
+    GROWTH: { tier: 'Growth', price: 299900 },         // ₹2,999
+    ENTERPRISE: { tier: 'Enterprise', price: 1499900 } // ₹14,999
 };
+
+function safeEqual(a, b) {
+    const bufA = Buffer.from(String(a));
+    const bufB = Buffer.from(String(b));
+    return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+const TWO_DAYS = 2 * 24 * 60 * 60 * 1000;
+
+// Extend from the later of now and the current expiry, then unlock.
+async function activatePlan(store, tier) {
+    const now = new Date();
+    const base = store.planExpiresAt && store.planExpiresAt > now ? store.planExpiresAt.getTime() : now.getTime();
+    const newExpiresAt = new Date(base + THIRTY_DAYS);
+    const newGraceEndsAt = new Date(newExpiresAt.getTime() + TWO_DAYS);
+    store.planExpiresAt = newExpiresAt;
+    store.gracePeriodEndsAt = newGraceEndsAt;
+    store.planTier = tier;
+    store.isLocked = false;
+    await store.save();
+    return { newExpiresAt, newGraceEndsAt };
+}
 
 exports.getStatus = async (req, res, next) => {
     try {
@@ -54,22 +79,26 @@ exports.getStatus = async (req, res, next) => {
 
 exports.createOrder = async (req, res, next) => {
     try {
-        const { planTier } = req.body;
-
-        if (!PLAN_PRICES[planTier]) {
+        const plan = PLANS[req.body.planTier];
+        if (!plan) {
             return res.status(400).json({ error: 'Invalid plan tier' });
         }
 
-        const amount = PLAN_PRICES[planTier];
-
-        const options = {
-            amount: amount,
+        const order = await razorpay.orders.create({
+            amount: plan.price,
             currency: 'INR',
             receipt: `sub_${req.storeId}_${Date.now()}`,
             payment_capture: 1
-        };
+        });
 
-        const order = await razorpay.orders.create(options);
+        // Remember what this order is for, so verify never trusts the client's plan.
+        await SubscriptionPayment.create({
+            storeId: req.storeId,
+            planTier: plan.tier,
+            amountPaise: plan.price,
+            razorpayOrderId: order.id,
+            status: 'PENDING'
+        });
 
         res.json({
             orderId: order.id,
@@ -85,53 +114,71 @@ exports.createOrder = async (req, res, next) => {
 
 exports.verifyPayment = async (req, res, next) => {
     try {
-        const { planTier, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+
+        if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+            return res.status(400).json({ error: 'Missing payment details' });
+        }
 
         const store = await Store.findByPk(req.storeId);
         if (!store) return res.status(404).json({ error: 'Store not found' });
 
-        if (!PLAN_PRICES[planTier]) {
-            return res.status(400).json({ error: 'Invalid plan tier' });
+        // The order must be one we created for this store.
+        const payment = await SubscriptionPayment.findOne({
+            where: { razorpayOrderId: razorpay_order_id, storeId: req.storeId }
+        });
+        if (!payment) {
+            return res.status(400).json({ error: 'Unknown order' });
         }
 
-        const body = razorpay_order_id + "|" + razorpay_payment_id;
         const expectedSignature = crypto
             .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-            .update(body.toString())
+            .update(`${razorpay_order_id}|${razorpay_payment_id}`)
             .digest('hex');
 
-        if (expectedSignature === razorpay_signature) {
-
-            const now = new Date();
-            let newExpiresAt = new Date();
-
-            if (store.planExpiresAt && store.planExpiresAt > now) {
-                // Renewing early -> append to existing expriy
-                newExpiresAt = new Date(store.planExpiresAt.getTime() + (30 * 24 * 60 * 60 * 1000));
-            } else {
-                // Expanding an expired plan or establishing a new plan
-                newExpiresAt = new Date(now.getTime() + (30 * 24 * 60 * 60 * 1000));
-            }
-
-            const newGraceEndsAt = new Date(newExpiresAt.getTime() + (2 * 24 * 60 * 60 * 1000));
-
-            store.planExpiresAt = newExpiresAt;
-            store.gracePeriodEndsAt = newGraceEndsAt;
-            store.planTier = planTier;
-            store.isLocked = false;
-
-            await store.save();
-
-            return res.json({
-                success: true,
-                status: 'ACTIVE',
-                planExpiresAt: newExpiresAt,
-                gracePeriodEndsAt: newGraceEndsAt,
-                planTier
-            });
-        } else {
+        if (!safeEqual(expectedSignature, razorpay_signature)) {
             return res.status(400).json({ error: 'Invalid signature' });
         }
+
+        // Claim the payment once. A replay (same or different payment id) cannot extend again.
+        let claimed;
+        try {
+            [claimed] = await SubscriptionPayment.update(
+                { status: 'PAID', razorpayPaymentId: razorpay_payment_id, paidAt: new Date() },
+                { where: { id: payment.id, status: 'PENDING' } }
+            );
+        } catch (err) {
+            if (err.name === 'SequelizeUniqueConstraintError') {
+                return res.status(400).json({ error: 'Payment already used' });
+            }
+            throw err;
+        }
+
+        if (!claimed) {
+            // Lost the claim: re-read to see whether the very same payment already went through.
+            const fresh = await SubscriptionPayment.findByPk(payment.id);
+            if (fresh && fresh.status === 'PAID' && fresh.razorpayPaymentId === razorpay_payment_id) {
+                // Same payment confirmed again: report the current state, change nothing.
+                return res.json({
+                    success: true,
+                    status: 'ACTIVE',
+                    planExpiresAt: store.planExpiresAt,
+                    gracePeriodEndsAt: store.gracePeriodEndsAt,
+                    planTier: store.planTier
+                });
+            }
+            return res.status(400).json({ error: 'Order already processed' });
+        }
+
+        const { newExpiresAt, newGraceEndsAt } = await activatePlan(store, payment.planTier);
+
+        return res.json({
+            success: true,
+            status: 'ACTIVE',
+            planExpiresAt: newExpiresAt,
+            gracePeriodEndsAt: newGraceEndsAt,
+            planTier: payment.planTier
+        });
     } catch (error) {
         console.error('Verify Subscription Error:', error);
         next(error);

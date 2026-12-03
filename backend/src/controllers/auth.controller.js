@@ -51,11 +51,8 @@ exports.storeLogin = async (req, res, next) => {
             return res.status(404).json({ error: 'Store not found' });
         }
 
-        // Check if the store is locked
-        if (store.isLocked) {
-            return res.status(403).json({ error: 'Store account is locked due to expired subscription.' });
-        }
-
+        // Locked stores may still sign in so they can renew their plan;
+        // checkSubscription blocks their operational routes.
         if (!store.passwordHash) {
             return res.status(401).json({ error: 'Invalid credentials' });
         }
@@ -128,23 +125,6 @@ exports.storeRegister = async (req, res, next) => {
 
     } catch (error) {
         console.error('Store register error:', error);
-        next(error);
-    }
-};
-
-exports.adminLogin = async (req, res, next) => {
-    try {
-        const { username, password } = req.body;
-        if (
-            username === process.env.ADMIN_USERNAME &&
-            password === process.env.ADMIN_PASSWORD
-        ) {
-            const token = jwt.sign({ role: 'admin' }, process.env.JWT_SECRET, { expiresIn: '8h' });
-            return res.json({ token });
-        }
-        return res.status(401).json({ error: 'Invalid credentials' });
-    } catch (error) {
-        console.error('Admin login error:', error);
         next(error);
     }
 };
