@@ -1,10 +1,37 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView, Platform, StatusBar } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, StatusBar, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function VerificationResult({ result, onNext, onMismatch }) {
+    const [flagged, setFlagged] = useState(false);
+    const [flagging, setFlagging] = useState(false);
+
     if (!result) return null;
 
     const isApproved = result.verified;
+
+    const confirmMismatch = () => {
+        const sessionId = result.session?.id;
+        if (!sessionId || flagging) return;
+        Alert.alert(
+            'Report mismatch?',
+            'Use this only if the items in the bag do not match the list. The customer will be flagged for review.',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Report',
+                    style: 'destructive',
+                    onPress: async () => {
+                        setFlagging(true);
+                        const ok = await onMismatch(sessionId);
+                        setFlagging(false);
+                        if (ok) setFlagged(true);
+                        else Alert.alert('Could not report', 'Check the connection and try again.');
+                    }
+                }
+            ]
+        );
+    };
 
     // APPROVED UI
     if (isApproved) {
@@ -73,6 +100,13 @@ export default function VerificationResult({ result, onNext, onMismatch }) {
                     </ScrollView>
 
                     <SafeAreaView edges={['bottom']} style={styles.footerSafeArea}>
+                        {flagged ? (
+                            <Text style={styles.flaggedNotice}>FLAGGED FOR REVIEW. DO NOT ALLOW EXIT.</Text>
+                        ) : (
+                            <TouchableOpacity style={[styles.secondaryCardButton, { marginBottom: 12 }]} onPress={confirmMismatch} disabled={flagging} activeOpacity={0.85}>
+                                <Text style={styles.secondaryCardButtonText}>{flagging ? 'REPORTING...' : '⚠ REPORT MISMATCH'}</Text>
+                            </TouchableOpacity>
+                        )}
                         <TouchableOpacity style={styles.primaryButton} onPress={onNext} activeOpacity={0.85}>
                             <Text style={styles.primaryButtonText}>[QR] NEXT SCAN</Text>
                         </TouchableOpacity>
@@ -104,27 +138,11 @@ export default function VerificationResult({ result, onNext, onMismatch }) {
                 <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
                     
                     <Text style={styles.deniedAlertText}>DO NOT ALLOW EXIT</Text>
-                    <Text style={styles.deniedReasonText}>
-                        A critical payment mismatch has been detected. The items in the physical cart do not correspond with the verified transaction digital receipt.
-                        {'\n\n'}Reason: {result.reason || 'Unknown error'}
-                    </Text>
-
-                    <View style={styles.errorCard}>
-                        <Text style={styles.infoLabel}>ERROR CODE</Text>
-                        <Text style={styles.errorCodeValue}>ERR_PMT_094</Text>
-                    </View>
-
-                    <View style={styles.errorCard}>
-                        <Text style={styles.infoLabel}>VARIANCE</Text>
-                        <Text style={styles.varianceValue}>Review Cart Items</Text>
-                    </View>
+                    <Text style={styles.deniedReasonText}>{result.reason || 'This pass could not be verified.'}</Text>
 
                     <View style={styles.flaggedHelpTextContainer}>
-                        <Text style={styles.flaggedHelpText}>Flagged for manual review. Support has been notified.</Text>
                         <View style={styles.flexRowCenter}>
                             <Text style={styles.flaggedHelpText}>⏱ {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</Text>
-                            <Text style={{ color: '#737373', marginHorizontal: 12 }}>•</Text>
-                            <Text style={styles.flaggedHelpText}>📍 STORE EXIT</Text>
                         </View>
                     </View>
                 </ScrollView>
@@ -135,9 +153,6 @@ export default function VerificationResult({ result, onNext, onMismatch }) {
                             <Text style={styles.primaryButtonText}>[QR] RESCAN CART</Text>
                         </TouchableOpacity>
                         
-                        <TouchableOpacity style={styles.secondaryCardButton} onPress={onMismatch} activeOpacity={0.85}>
-                            <Text style={styles.secondaryCardButtonText}>✕ CANCEL TRANSACTION</Text>
-                        </TouchableOpacity>
                     </View>
                 </SafeAreaView>
             </View>
@@ -397,6 +412,14 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         letterSpacing: 1.5,
         textTransform: 'uppercase',
+    },
+    flaggedNotice: {
+        color: '#f87171',
+        fontSize: 13,
+        fontWeight: '900',
+        letterSpacing: 1,
+        textAlign: 'center',
+        marginBottom: 12,
     },
     flaggedHelpTextContainer: {
         alignItems: 'center',

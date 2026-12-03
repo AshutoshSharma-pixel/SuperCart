@@ -1,16 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Platform, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Platform, StatusBar } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useAuth } from './AuthContext';
-import { verifyExit } from './api';
+import { verifyExit, markMismatch } from './api';
 import VerificationResult from './VerificationResult';
 
 export default function ScannerScreen() {
-    const { guard, logout } = useAuth();
+    const { guard, logout, updateShiftScans } = useAuth();
     const [permission, requestPermission] = useCameraPermissions();
     const [scanned, setScanned] = useState(false);
     const [result, setResult] = useState(null); 
     const [loading, setLoading] = useState(false);
+    const [alerts, setAlerts] = useState(0);
 
     useEffect(() => {
         if (!permission?.granted) requestPermission();
@@ -23,9 +25,15 @@ export default function ScannerScreen() {
 
         try {
             const res = await verifyExit(data);
+            if (res.verified) updateShiftScans(res.shiftScans);
             setResult(res);
         } catch (error) {
-            setResult({ verified: false, reason: 'Network or configuration error' });
+            // Show what the server actually said; only fall back to a generic line when it never answered.
+            const serverReason = error.response?.data?.reason || error.response?.data?.error;
+            setResult({
+                verified: false,
+                reason: serverReason || 'Could not reach the server. Check the internet connection and scan again. If it then says "already used", the first scan did go through.'
+            });
         } finally {
             setLoading(false);
         }
@@ -36,8 +44,19 @@ export default function ScannerScreen() {
         setScanned(false);
     };
 
+    // Guard saw the bag does not match the bill: flag the session on the server.
+    const handleMismatch = async (sessionId) => {
+        try {
+            await markMismatch(sessionId, 'Guard reported mismatch at exit');
+            setAlerts((n) => n + 1);
+            return true;
+        } catch (error) {
+            return false;
+        }
+    };
+
     if (result) {
-        return <VerificationResult result={result} onNext={handleNext} onMismatch={handleNext} />;
+        return <VerificationResult result={result} onNext={handleNext} onMismatch={handleMismatch} />;
     }
 
     if (!permission || !permission.granted) {
@@ -104,7 +123,7 @@ export default function ScannerScreen() {
                     </View>
                     <View style={styles.statCard}>
                         <Text style={styles.statLabel}>ALERTS</Text>
-                        <Text style={styles.statValue}>0</Text>
+                        <Text style={styles.statValue}>{alerts}</Text>
                     </View>
                 </View>
 

@@ -1,6 +1,6 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loginGuard } from './api';
+import { loginGuard, setUnauthorizedHandler } from './api';
 
 const AuthContext = createContext({});
 
@@ -10,6 +10,9 @@ export const AuthProvider = ({ children }) => {
 
     useEffect(() => {
         checkAuth();
+        // A 401 from any call (deactivated guard, expired token) clears the session.
+        setUnauthorizedHandler(() => setGuard(null));
+        return () => setUnauthorizedHandler(null);
     }, []);
 
     const checkAuth = async () => {
@@ -43,8 +46,19 @@ export const AuthProvider = ({ children }) => {
         setGuard(null);
     };
 
+    // Keep the shift counter in sync with what the server reports after each scan.
+    const updateShiftScans = async (shiftScans) => {
+        if (typeof shiftScans !== 'number') return;
+        setGuard((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev, shiftScans };
+            AsyncStorage.setItem('guard_info', JSON.stringify(next)).catch(() => {});
+            return next;
+        });
+    };
+
     return (
-        <AuthContext.Provider value={{ user: guard, guard, login, logout, loading }}>
+        <AuthContext.Provider value={{ user: guard, guard, login, logout, loading, updateShiftScans }}>
             {children}
         </AuthContext.Provider>
     );
