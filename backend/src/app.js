@@ -70,7 +70,6 @@ app.use('/api/stores', require('./routes/store.routes'));
 app.use('/api/products', require('./routes/product.routes'));
 app.use('/api/cart', require('./routes/cart.routes'));
 app.use('/api/payment', paymentLimiter, require('./routes/payment.routes'));
-app.use('/api/verification', require('./routes/verification.routes'));
 app.use('/api/bill', require('./routes/bill.routes'));
 
 app.use('/api/admin', require('./routes/admin.routes'));
