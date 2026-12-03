@@ -1,6 +1,6 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const { Guard, Store, Session, CartItem, Product } = require('../models');
+const { Guard, Store, Session, CartItem, Product, User } = require('../models');
 
 // POST /api/guards/login
 exports.guardLogin = async (req, res, next) => {
@@ -125,12 +125,9 @@ exports.verifyExit = async (req, res, next) => {
 
         const totalItems = cartItems.reduce((sum, ci) => sum + ci.quantity, 0);
 
-        // Increment guard's shift scans
+        // Increment guard's shift scans (atomic) and read back the new count
+        await Guard.increment('shiftScans', { where: { id: req.guardId } });
         const guard = await Guard.findByPk(req.guardId);
-        if (guard) {
-            guard.shiftScans += 1;
-            await guard.save();
-        }
 
         res.json({
             verified: true,
@@ -141,6 +138,7 @@ exports.verifyExit = async (req, res, next) => {
             },
             items,
             totalItems,
+            shiftScans: guard ? guard.shiftScans : undefined,
             store: session.store ? { name: session.store.name } : null
         });
     } catch (error) {
@@ -216,6 +214,44 @@ exports.deleteGuard = async (req, res, next) => {
         }
         await guard.destroy();
         res.json({ success: true });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// POST /api/guards/mark-mismatch
+// Guard found the bag does not match the bill: flag the session and lower the customer's trust score.
+exports.markMismatch = async (req, res, next) => {
+    try {
+        const { sessionId, note } = req.body;
+        if (!sessionId || !Number.isInteger(Number(sessionId))) {
+            return res.status(400).json({ error: 'sessionId is required' });
+        }
+
+        const session = await Session.findByPk(sessionId);
+        if (!session || session.storeId !== req.storeId) {
+            return res.status(404).json({ error: 'Session not found' });
+        }
+
+        // Only a completed (scanned) or paid session can be flagged, once.
+        const [flagged] = await Session.update(
+            { status: 'FLAGGED' },
+            { where: { id: session.id, storeId: req.storeId, status: ['PAID', 'USED'] } }
+        );
+        if (!flagged) {
+            return res.status(409).json({ error: 'Session cannot be flagged' });
+        }
+
+        console.log(`[MISMATCH] session ${session.id} flagged by guard ${req.guardId}: ${String(note || '').slice(0, 200)}`);
+
+        const user = await User.findByPk(session.userId);
+        if (user) {
+            user.trustScore = Math.max(0, user.trustScore - 10);
+            user.isFlagged = user.trustScore < 50;
+            await user.save();
+        }
+
+        res.json({ success: true, status: 'FLAGGED' });
     } catch (error) {
         next(error);
     }

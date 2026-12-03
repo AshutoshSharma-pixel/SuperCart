@@ -4,6 +4,7 @@ const storeAuth = require('../middleware/storeAuth');
 const {
     guardLogin,
     verifyExit,
+    markMismatch,
     getGuardProfile,
     createGuard,
     listGuards,
@@ -15,6 +16,7 @@ router.post('/login', guardLogin);
 
 // Guard-authenticated
 router.post('/verify-exit', guardAuth, verifyExit);
+router.post('/mark-mismatch', guardAuth, markMismatch);
 router.get('/profile', guardAuth, getGuardProfile);
 
 // Store-owner-authenticated (manage guards)
