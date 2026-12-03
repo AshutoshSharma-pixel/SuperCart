@@ -78,11 +78,13 @@ exports.addProduct = async (req, res, next) => {
             return res.status(400).json({ error: 'Flat discount cannot exceed product price' });
         }
 
-        const product = await Product.create({
+        // Create with zero stock; addStock below sets the initial stock exactly once
+        // and writes the stock log. (Creating with stock AND calling addStock doubled it.)
+        let product = await Product.create({
             barcode, name, price, storeId, size,
-            stock: stock || 0,
+            stock: 0,
             lowStockThreshold: lowStockThreshold || 5,
-            isOutOfStock: (stock || 0) === 0,
+            isOutOfStock: true,
             discountType: discountType || null,
             discountValue: discountValue || null,
             discountExpiresAt: discountExpiresAt || null,
@@ -91,7 +93,7 @@ exports.addProduct = async (req, res, next) => {
 
         if (stock && stock > 0) {
             const { addStock } = require('../utils/stock');
-            await addStock(product.id, storeId, stock, 'Initial stock on product creation');
+            product = await addStock(product.id, storeId, stock, 'Initial stock on product creation');
         }
 
         res.json(product);

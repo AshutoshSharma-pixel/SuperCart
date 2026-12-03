@@ -8,6 +8,11 @@ require('./jobs/subscriptionCron'); // Start cron jobs
 const app = express();
 app.set('trust proxy', 1); // Respect X-Forwarded-For headers for rate limiting tests
 
+if (process.env.NODE_ENV === 'production' && (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD)) {
+    console.error('FATAL: ADMIN_USERNAME and ADMIN_PASSWORD must be set');
+    process.exit(1);
+}
+
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     console.error('FATAL: JWT_SECRET must be at least 32 characters');
     process.exit(1);
@@ -21,7 +26,7 @@ const corsOptions = {
         
         if (!origin || 
             allowedOrigins.includes(origin) || 
-            origin.startsWith('http://localhost') ||
+            (process.env.NODE_ENV !== 'production' && origin.startsWith('http://localhost')) ||
             origin.endsWith('.vercel.app')) {
             callback(null, true);
         } else {

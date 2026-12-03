@@ -1,12 +1,25 @@
 const { Session, User, Store } = require('../models');
 const jwt = require('jsonwebtoken');
 const { Op } = require('sequelize');
+const crypto = require('crypto');
+
+function safeEqual(a, b) {
+    const bufA = Buffer.from(String(a ?? ''));
+    const bufB = Buffer.from(String(b ?? ''));
+    return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
 
 exports.adminLogin = async (req, res, next) => {
     try {
         const { username, password } = req.body;
 
-        if (username === process.env.ADMIN_USERNAME && password === process.env.ADMIN_PASSWORD) {
+        // Never allow login when the admin credentials are not configured
+        // (undefined === undefined would otherwise let an empty body in).
+        if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD) {
+            return res.status(503).json({ error: 'Admin login is not configured' });
+        }
+
+        if (safeEqual(username, process.env.ADMIN_USERNAME) && safeEqual(password, process.env.ADMIN_PASSWORD)) {
             const token = jwt.sign(
                 { id: 'admin', role: 'admin' },
                 process.env.JWT_SECRET,
@@ -109,8 +122,8 @@ exports.getStats = async (req, res, next) => {
         ] = await Promise.all([
             Store.count(),
             Store.count({ where: { isLocked: false } }),
-            Session.count({ where: { status: 'PAID' } }),
-            Session.sum('totalAmount', { where: { status: 'PAID' } }),
+            Session.count({ where: { status: ['PAID', 'USED'] } }),
+            Session.sum('totalAmount', { where: { status: ['PAID', 'USED'] } }),
             Store.count({ 
                 where: { 
                     createdAt: { [Op.gte]: todayStart } 
@@ -118,8 +131,8 @@ exports.getStats = async (req, res, next) => {
             }),
             Session.count({ 
                 where: { 
-                    status: 'PAID', 
-                    updatedAt: { [Op.gte]: todayStart } 
+                    status: ['PAID', 'USED'],
+                    paidAt: { [Op.gte]: todayStart }
                 } 
             })
         ]);
